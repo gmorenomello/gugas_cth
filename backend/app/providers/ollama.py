@@ -1,4 +1,5 @@
 import json
+import re
 
 import httpx
 
@@ -9,6 +10,19 @@ from app.providers.base import (
     ProviderUnreachable,
     UnusableReply,
 )
+
+
+def parse_reply(content: str) -> dict:
+    """The model's reply as a JSON object. Local Ollama enforces the shape asked for; Ollama
+    Cloud does not, and its models often wrap the JSON in a Markdown code fence."""
+    fenced = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", content or "", re.DOTALL)
+    try:
+        reply = json.loads(fenced[1] if fenced else content)
+    except (json.JSONDecodeError, TypeError) as error:
+        raise UnusableReply(str(content)[:500]) from error
+    if not isinstance(reply, dict):
+        raise UnusableReply(str(content)[:500])
+    return reply
 
 
 class OllamaProvider:
@@ -78,6 +92,7 @@ class OllamaProvider:
             raise ModelMissing(model)
         response.raise_for_status()
         try:
-            return json.loads(response.json()["message"]["content"])
-        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            content = response.json()["message"]["content"]
+        except (ValueError, KeyError, TypeError) as error:
             raise UnusableReply(response.text[:500]) from error
+        return parse_reply(content)

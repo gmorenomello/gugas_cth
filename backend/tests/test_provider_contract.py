@@ -90,3 +90,27 @@ def test_something_that_is_not_ollama_counts_as_unreachable():
     with pytest.raises(ProviderUnreachable):
         OllamaProvider(f"http://127.0.0.1:{server.server_port}").version()
     server.server_close()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"supported": true}',
+        '```json\n{"supported": true}\n```',
+        ' ```\n{"supported": true}\n``` \n',
+    ],
+)
+def test_a_reply_wrapped_in_a_code_fence_is_still_read(content):
+    """Ollama Cloud does not enforce the reply shape, and its models often add a fence."""
+    from app.providers.ollama import parse_reply
+
+    assert parse_reply(content) == {"supported": True}
+
+
+@pytest.mark.parametrize("content", ["# Repetition", "[1, 2]", "```json\nnot json\n```"])
+def test_a_reply_that_is_not_a_json_object_is_unusable(content):
+    from app.providers.base import UnusableReply
+    from app.providers.ollama import parse_reply
+
+    with pytest.raises(UnusableReply):
+        parse_reply(content)
