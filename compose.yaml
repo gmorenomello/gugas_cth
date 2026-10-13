@@ -3,7 +3,7 @@ services:
     image: ${CT_HARNESS_IMAGE:-ct-harness:local}
     build: .
     ports:
-      - "127.0.0.1:8321:8000" # reachable from this machine only
+      - "127.0.0.1:${CT_HARNESS_PORT:-8321}:8000" # reachable from this machine only
     extra_hosts:
       - "host.docker.internal:host-gateway" # needed on Linux; harmless elsewhere
     volumes:

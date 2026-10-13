@@ -13,6 +13,6 @@ RUN uv sync --frozen --no-dev
 COPY backend/app ./app
 COPY --from=frontend /frontend/dist ./app/static
 # Ollama runs on the student's machine, outside this container.
-ENV OLLAMA_URL=http://host.docker.internal:11434
+ENV OLLAMA_URL=http://host.docker.internal:11434 CT_DATA_DIR=/data
 EXPOSE 8000
-CMD ["uv", "run", "--frozen", "--no-dev", "fastapi", "run", "app/main.py", "--port", "8000"]
+CMD ["uv", "run", "--frozen", "--no-dev", "uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

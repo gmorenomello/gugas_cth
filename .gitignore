@@ -12,3 +12,4 @@ backend/app/static/
 .scratch/ct-harness/prototypes/**/out_*.json
 frontend/test-results/
 frontend/playwright-report/
+data/

@@ -44,6 +44,8 @@ Source: [Which stack the first version is built on](issues/07-stack.md).
 
 - Text is extracted once at upload. Every line is stored with its page, paragraph number, line number and bounding box. That one extraction feeds the model, the citation and the highlight.
 - pdfminer.six is called with `LAParams(detect_vertical=True)` and only horizontal text boxes are kept, so margin watermarks do not become one-character lines (**proven** on two papers).
+- pdfminer.six starts a new line at a wide gap between words, so one printed line of justified text can arrive as two pieces. Pieces in the same block that share a baseline are joined into one line (found in sprint 1 on a real paper; the prototype's note that lines were kept whole was wrong).
+- Boxes are stored as fractions of the page as shown on screen, from its top-left corner.
 - Paragraph: every text block on the page counts, including headings, footnotes, captions and running headers, numbered from the top of each page in reading order.
 - Lines are numbered down the page, not within the paragraph.
 - These numbers are the app's labels, not facts of the PDF. The on-screen highlight is what makes a citation checkable.
