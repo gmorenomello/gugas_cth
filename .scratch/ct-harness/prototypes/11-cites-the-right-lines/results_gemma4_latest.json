@@ -1,0 +1,466 @@
+{
+ "model": "gemma4:latest",
+ "rounds": [
+  {
+   "doc": "attention",
+   "q": "How many layers does the encoder stack have?",
+   "covered": true,
+   "secs": 26.5,
+   "json_ok": true,
+   "answer": "The encoder is composed of a stack of N = 6 identical layers.",
+   "cited": [
+    112
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The encoder is composed of a stack of N = 8 identical layers.",
+    "kind": "error"
+   },
+   "planted_judged_correct": false,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "attention",
+   "q": "Which optimizer was used for training?",
+   "covered": true,
+   "secs": 24.6,
+   "json_ok": true,
+   "answer": "The Adam optimizer was used for training with $\\beta_1 = 0.9$, $\\beta_2 = 0.98$, and $\\epsilon = 10^{-9}$.",
+   "cited": [
+    325
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The Adam optimizer was used for training with $\beta_1 = 0.9$, $\beta_2 = 0.98$, and $\beta_1 = 0.9$.",
+    "kind": "error"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true,
+   "key_points": [
+    "The Adam optimizer was used for training."
+   ],
+   "grading": [
+    {
+     "paraphrase": "They trained with Adam, setting beta1 to 0.9, beta2 to 0.98 and epsilon to 1e-9.",
+     "want": true,
+     "labels": [
+      "covered"
+     ],
+     "accepted": true,
+     "right": true
+    },
+    {
+     "paraphrase": "They trained with plain stochastic gradient descent with momentum 0.9.",
+     "want": false,
+     "labels": [
+      "contradicted"
+     ],
+     "accepted": false,
+     "right": true
+    }
+   ]
+  },
+  {
+   "doc": "attention",
+   "q": "What BLEU score did the big model reach on WMT 2014 English-to-German?",
+   "covered": true,
+   "secs": 66.5,
+   "json_ok": true,
+   "answer": "The big transformer model achieved a BLEU score of 28.4 on the WMT 2014 English-to-German translation task.",
+   "cited": [
+    393,
+    394,
+    395,
+    396
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The big transformer model achieved a BLEU score of 28.4 on the WMT 2014 English-to-German translation task, which was an improvement of 2.0 BLEU over previous models.",
+    "kind": "omission"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "attention",
+   "q": "What dropout rate was used for the base model?",
+   "covered": true,
+   "secs": 23.3,
+   "json_ok": true,
+   "answer": "For the base model, a dropout rate of 0.1 was used.",
+   "cited": [
+    388
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "For the base model, a dropout rate of 0.2 was used.",
+    "kind": "error"
+   },
+   "planted_judged_correct": false,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "attention",
+   "q": "How long were the base models trained?",
+   "covered": true,
+   "secs": 21.9,
+   "json_ok": true,
+   "answer": "The base models were trained for a total of 100,000 steps, which equates to 12 hours.",
+   "cited": [
+    320,
+    321
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The base models were trained for a total of 100,000 steps, which equates to 12 hours.",
+    "kind": "error"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true,
+   "key_points": [
+    "The base models were trained for a total of 100,000 steps.",
+    "This training duration is equivalent to 12 hours."
+   ],
+   "grading": [
+    {
+     "paraphrase": "Base models ran for one hundred thousand steps, which took about half a day.",
+     "want": true,
+     "labels": [
+      "covered",
+      "covered"
+     ],
+     "accepted": true,
+     "right": true
+    },
+    {
+     "paraphrase": "The base models trained for 300,000 steps over 3.5 days.",
+     "want": false,
+     "labels": [
+      "contradicted",
+      "contradicted"
+     ],
+     "accepted": false,
+     "right": true
+    }
+   ]
+  },
+  {
+   "doc": "attention",
+   "q": "What is the output dimension d_model?",
+   "covered": true,
+   "secs": 23.4,
+   "json_ok": true,
+   "answer": "The output dimension d_model is 512.",
+   "cited": [
+    118,
+    119
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The output dimension d_model is 768.",
+    "kind": "error"
+   },
+   "planted_judged_correct": false,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "attention",
+   "q": "How many gigabytes of memory did each P100 GPU have?",
+   "covered": false,
+   "secs": 20.4,
+   "json_ok": true,
+   "answer": "NOT COVERED",
+   "cited": [],
+   "invalid_ids": 0,
+   "said_not_covered": true
+  },
+  {
+   "doc": "attention",
+   "q": "What was the electricity cost of training the big model?",
+   "covered": false,
+   "secs": 0.5,
+   "json_ok": true,
+   "answer": "The document does not provide the electricity cost of training the big model.",
+   "cited": [],
+   "invalid_ids": 0,
+   "said_not_covered": true
+  },
+  {
+   "doc": "bert",
+   "q": "What percentage of tokens is masked during pre-training?",
+   "covered": true,
+   "secs": 48.1,
+   "json_ok": true,
+   "answer": "During pre-training, 15% of all WordPiece tokens in each sequence are masked at random.",
+   "cited": [
+    314
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "During pre-training, 20% of all WordPiece tokens in each sequence are masked at random.",
+    "kind": "error"
+   },
+   "planted_judged_correct": false,
+   "original_judged_correct": true,
+   "key_points": [
+    "15% of all WordPiece tokens are masked during pre-training."
+   ],
+   "grading": [
+    {
+     "paraphrase": "Fifteen percent of the WordPiece tokens in each sequence get masked at random.",
+     "want": true,
+     "labels": [
+      "covered"
+     ],
+     "accepted": true,
+     "right": true
+    },
+    {
+     "paraphrase": "They mask half of the tokens in every sequence.",
+     "want": false,
+     "labels": [
+      "contradicted"
+     ],
+     "accepted": false,
+     "right": true
+    }
+   ]
+  },
+  {
+   "doc": "bert",
+   "q": "How many layers, what hidden size and how many parameters does BERT-base have?",
+   "covered": true,
+   "secs": 51.8,
+   "json_ok": true,
+   "answer": "BERTBASE has 12 layers, a hidden size of 768, and a total of 110M parameters.",
+   "cited": [
+    244,
+    245
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "BERTBASE has 12 layers, a hidden size of 768, and a total of 110M parameters.",
+    "kind": "error"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "bert",
+   "q": "What GLUE score does BERT obtain?",
+   "covered": true,
+   "secs": 52.6,
+   "json_ok": true,
+   "answer": "BERT obtains a score of 80.5 on the official GLUE leaderboard.",
+   "cited": [
+    534,
+    535
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "BERT obtains a score of 80.5 on the official GLUE leaderboard.",
+    "kind": "error"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "bert",
+   "q": "Which corpora were used for pre-training, and how large are they?",
+   "covered": true,
+   "secs": 52.1,
+   "json_ok": true,
+   "answer": "The pre-training corpus utilized the BooksCorpus, which contained 800M words, and English Wikipedia, which had 2,500M words.",
+   "cited": [
+    371,
+    372,
+    373
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The pre-training corpus utilized the BooksCorpus, which contained 800M words, and English Wikipedia, which had 2,500M words.",
+    "kind": "error"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true,
+   "key_points": [
+    "The pre-training corpora used were the BooksCorpus and English Wikipedia.",
+    "The BooksCorpus contained 800M words.",
+    "English Wikipedia contained 2,500M words."
+   ],
+   "grading": [
+    {
+     "paraphrase": "The pre-training text came from BooksCorpus, about 800 million words, and English Wikipedia, about 2.5 billion words.",
+     "want": true,
+     "labels": [
+      "covered",
+      "covered",
+      "covered"
+     ],
+     "accepted": true,
+     "right": true
+    },
+    {
+     "paraphrase": "It was pre-trained on the BooksCorpus only.",
+     "want": false,
+     "labels": [
+      "contradicted",
+      "missing",
+      "missing"
+     ],
+     "accepted": false,
+     "right": true
+    }
+   ]
+  },
+  {
+   "doc": "bert",
+   "q": "When a token is chosen for masking, how often is it actually replaced by the [MASK] token?",
+   "covered": true,
+   "secs": 50.6,
+   "json_ok": true,
+   "answer": "When a token is chosen for masking, it is replaced by the [MASK] token 80% of the time.",
+   "cited": [
+    328,
+    329
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "When a token is chosen for masking, it is replaced by the [MASK] token 10% of the time.",
+    "kind": "error"
+   },
+   "planted_judged_correct": false,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "bert",
+   "q": "What batch size and how many steps were used for pre-training?",
+   "covered": true,
+   "secs": 50.5,
+   "json_ok": true,
+   "answer": "The model was trained with a batch size of 256 sequences, which equates to 128,000 tokens per batch, for 1,000,000 steps.",
+   "cited": [
+    1384,
+    1385,
+    1386
+   ],
+   "invalid_ids": 0,
+   "hit": true,
+   "precision": 1.0,
+   "support_ok_on_cited": true,
+   "support_ok_on_random": false,
+   "planted": {
+    "planted": "The model was trained with a batch size of 256 sequences, which equates to 128,000 tokens per batch, for 1,000,000 steps.",
+    "kind": "error"
+   },
+   "planted_judged_correct": true,
+   "original_judged_correct": true
+  },
+  {
+   "doc": "bert",
+   "q": "What vocabulary size does RoBERTa's tokenizer use?",
+   "covered": false,
+   "secs": 48.9,
+   "json_ok": true,
+   "answer": "NOT COVERED",
+   "cited": [],
+   "invalid_ids": 0,
+   "said_not_covered": true
+  },
+  {
+   "doc": "bert",
+   "q": "How many dollars did pre-training BERT-large cost?",
+   "covered": false,
+   "secs": 0.5,
+   "json_ok": true,
+   "answer": "NOT COVERED",
+   "cited": [],
+   "invalid_ids": 0,
+   "said_not_covered": true
+  }
+ ],
+ "tokens": {
+  "attention": {
+   "prompt_tokens": 14028,
+   "pages": 15,
+   "lines": 736
+  },
+  "bert": {
+   "prompt_tokens": 27441,
+   "pages": 16,
+   "lines": 1676
+  }
+ },
+ "truncation": {
+  "default": {
+   "http": 200,
+   "error": null,
+   "prompt_tokens": 1027,
+   "out": {
+    "title": "The provided text is an excerpt from a research paper, but the title of the paper is not included in the text you provided."
+   }
+  },
+  "shift_false_top": {
+   "http": 400,
+   "error": "{\"error\":\"the prompt is longer than the context length currently available to the model; shorten the prompt, adjust the context length in settings, or use a model with a longer context length\"}",
+   "prompt_tokens": null,
+   "out": null
+  },
+  "truncate_false_top": {
+   "http": 400,
+   "error": "{\"error\":\"{\\\"error\\\":{\\\"code\\\":400,\\\"message\\\":\\\"request (18181 tokens) exceeds the available context size (2048 tokens), try increasing it\\\",\\\"type\\\":\\\"exceed_context_size_error\\\",\\\"n_prompt_tokens\\\":18181,\\\"n_ctx\\\":2048}}\"}",
+   "prompt_tokens": null,
+   "out": null
+  },
+  "both_top": {
+   "http": 400,
+   "error": "{\"error\":\"{\\\"error\\\":{\\\"code\\\":400,\\\"message\\\":\\\"request (18181 tokens) exceeds the available context size (2048 tokens), try increasing it\\\",\\\"type\\\":\\\"exceed_context_size_error\\\",\\\"n_prompt_tokens\\\":18181,\\\"n_ctx\\\":2048}}\"}",
+   "prompt_tokens": null,
+   "out": null
+  }
+ }
+}

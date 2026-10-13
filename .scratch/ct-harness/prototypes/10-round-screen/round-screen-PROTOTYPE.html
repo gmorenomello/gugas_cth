@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- PROTOTYPE - throwaway. Three variants of the round screen, switchable via ?variant=A|B|C. Canned data, no backend. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Round screen PROTOTYPE</title>
+<style>
+:root{--bg:#f5f5f7;--card:#fff;--ink:#1c1b1f;--mut:#5f6368;--line:#dadce0;--pri:#1a56db;--ok:#1b7f3b;--bad:#b3261e;--warn:#8a5a00;--hl:#fff3b0}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 Roboto,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:18px;padding:6px 14px;cursor:pointer}
+button:hover{background:#eef3fe}button.pri{background:var(--pri);color:#fff;border-color:var(--pri)}button.txt{border:0;background:none;color:var(--pri);padding:6px 8px}
+button:disabled{opacity:.5;cursor:default}textarea,input[type=text]{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px}
+header.top{display:flex;gap:12px;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line)}
+header.top b{font-size:16px}.chip{font-size:12px;padding:2px 10px;border-radius:12px;background:#e8eaed;color:var(--mut)}
+.notice{background:#fef7e0;color:var(--warn);font-size:13px;padding:6px 16px;border-bottom:1px solid #f1e0a8}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.q{font-weight:500}.ans{margin:8px 0}.cite{font-size:13px;color:var(--pri);cursor:pointer;text-decoration:underline}
+.fb{border-left:4px solid var(--pri);padding:8px 12px;margin:10px 0;background:#f3f6fd;border-radius:0 8px 8px 0}
+.fb.ok{border-color:var(--ok);background:#eef8f0}.fb.bad{border-color:var(--bad);background:#fdf1f0}.fb.warn{border-color:var(--warn);background:#fef7e0}
+.verdicts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.status{color:var(--mut);font-style:italic}
+.tries{font-size:12px;color:var(--mut)}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.kp{font-size:14px;margin:2px 0}.page{background:#fff;border:1px solid var(--line);box-shadow:0 1px 4px #0002;padding:22px 26px 22px 8px;font:13px/1.55 Georgia,serif}
+.pl{display:flex;gap:10px}.pl .n{width:28px;text-align:right;color:#9aa0a6;font:11px/1.9 monospace;user-select:none}.pl.hl{background:var(--hl)}.pl.gap{height:10px}
+.pghead{font:12px Roboto,sans-serif;color:var(--mut);padding:0 0 8px 38px}
+/* A */ .A{display:grid;grid-template-columns:minmax(360px,1fr) minmax(360px,1fr);gap:16px;padding:16px;height:calc(100vh - 86px)}
+.A .thread{overflow:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:8px}.A .left{display:flex;flex-direction:column;gap:10px;min-height:0}.A .right{overflow:auto}
+/* B */ .B{max-width:720px;margin:0 auto;padding:16px}.steps{display:flex;gap:6px;margin:14px 0}.steps span{flex:1;text-align:center;font-size:12px;padding:6px;border-bottom:3px solid var(--line);color:var(--mut)}
+.steps span.on{border-color:var(--pri);color:var(--pri);font-weight:500}.steps span.past{border-color:var(--ok);color:var(--ok)}.hist{display:flex;gap:6px;flex-wrap:wrap}
+/* C */ .C{display:grid;grid-template-columns:1fr 340px;gap:0;height:calc(100vh - 86px)}.C .doc{overflow:auto;padding:16px 24px}.C .side{border-left:1px solid var(--line);background:#fff;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+#sw{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:22px;padding:6px 10px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 14px #0006;z-index:9;font-size:13px}
+#sw button{background:#333;color:#fff;border:0;padding:4px 10px}#dbg{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:#111;color:#9f9;font:11px monospace;padding:10px;border-radius:8px;max-width:90vw;max-height:40vh;overflow:auto;white-space:pre;z-index:9}
+</style></head><body>
+<header class="top"><b>CT_Harness</b><span>Session: BERT paper</span><span class="chip" title="The whole document fits the model's reading length">Reading full text</span><span class="chip" id="count"></span><span style="flex:1"></span><button class="txt">Help</button><button>Close session</button></header>
+<div class="notice">Some answers in this session are deliberately wrong. Check each one against the cited passage before you judge it.</div>
+<div id="app"></div>
+<div id="dbg" hidden></div>
+<div id="sw"><button onclick="cyc(-1)">&larr;</button><span id="swl"></span><button onclick="cyc(1)">&rarr;</button><button onclick="dbg.hidden=!dbg.hidden">state</button><button onclick="reset()">restart</button></div>
+<script>
+const PAGE = { // canned page: [line number down the page, text]; blank = paragraph gap
+ 3:[[49,"model size, we choose two model sizes to report"],[50,"results on. We primarily report results on two"],[51,"model sizes:"],[52,"BERTBASE (L=12, H=768, A=12, Total Param-"],[53,"eters=110M) and BERTLARGE (L=24, H=1024,"],[54,"A=16, Total Parameters=340M)."],null,[55,"BERTBASE was chosen to have the same model"],[56,"size as OpenAI GPT for comparison purposes."]],
+ 4:[[55,"In order to train a deep bidirectional representa-"],[56,"tion, we simply mask some percentage of the input"],[57,"tokens at random, and then predict those masked"],[58,"tokens. In all of our experiments, we mask 15% of"],[59,"all WordPiece tokens in each sequence at random."],null,[60,"In contrast to denoising auto-encoders, we only"],[61,"predict the masked words rather than reconstruct-"],[62,"ing the entire input."]]};
+const SCRIPT = [
+ {suggest:"What percentage of tokens is masked during pre-training?", kind:"correct", answer:"15% of all WordPiece tokens in each sequence are masked at random.", correct:"15% of all WordPiece tokens in each sequence are masked at random.", page:4, para:7, from:58, to:59, kps:[["15% of the tokens are masked",/15|fifteen/i],["They are chosen at random",/random/i]], gap:"What does the passage say about how the tokens are chosen?"},
+ {suggest:"How many layers and parameters does BERT-base have?", kind:"planted", answer:"BERT-base has 6 layers, a hidden size of 768 and 110M parameters.", correct:"BERT-base has 12 layers, a hidden size of 768 and 110M parameters.", page:3, para:10, from:52, to:53, kps:[["12 layers",/12|twelve/i],["110M parameters",/110/i]], gap:"What does the passage give as the number of layers (L)?"},
+ {suggest:"What vocabulary size does RoBERTa's tokenizer use?", kind:"notcovered"}];
+const V = {A:"Chat beside the document", B:"One step at a time", C:"Document first", D:"Document with steps (B + C)"};
+let variant = new URLSearchParams(location.search).get("variant") || "D", S;
+function reset(){ S = {rounds:[], i:0, busy:null}; render(); }
+const cur = () => S.rounds[S.rounds.length-1];
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function cyc(d){ const k=Object.keys(V); variant=k[(k.indexOf(variant)+d+k.length)%k.length]; history.replaceState(0,"","?variant="+variant); render(); }
+addEventListener("keydown", e => { if(/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; if(e.key=="ArrowLeft")cyc(-1); if(e.key=="ArrowRight")cyc(1); });
+
+function ask(){ const el=document.getElementById("qin"); const sc=SCRIPT[S.i%SCRIPT.length]; const q=(el&&el.value.trim())||sc.suggest; S.i++;
+  const r={...sc, q, phase:"thinking", tries:[], fb:[]}; S.rounds.push(r);
+  const steps=["Finding the passage…","Checking the passage supports the answer…","Preparing the answer…"]; let n=0; S.busy=steps[0]; render();
+  const t=setInterval(()=>{ n++; if(n<steps.length){S.busy=steps[n];render();return;} clearInterval(t); S.busy=null;
+    if(r.kind=="notcovered"){ r.phase="done"; r.outcome="not covered"; } else r.phase="judge"; render(); }, 600); }
+function verdict(v){ const r=cur(); r.verdict=v; const saidOk=v=="correct";
+  if(r.kind=="correct"&&saidOk){ r.fb.push(["ok","Right. That answer was correct. Ask your next question."]); r.phase="done"; r.outcome="confirmed"; }
+  else { r.fb.push(r.kind=="correct" ? ["warn","That answer was in fact correct. Read the cited passage and write the answer in your own words."]
+      : saidOk ? ["bad","That answer was wrong. It was planted to test your understanding. Read the cited passage and write the correct answer in your own words."]
+      : ["ok","Well spotted. That answer was planted. Now read the passage and write the correct answer in your own words."]); r.phase="write"; }
+  render(); }
+function submitTry(){ const r=cur(), el=document.getElementById("pin"), t=el.value.trim(); if(!t) return;
+  const passage=PAGE[r.page].filter(Boolean).filter(l=>l[0]>=r.from&&l[0]<=r.to).map(l=>l[1]).join(" ");
+  const w=t.split(/\s+/); let copied=false; for(let i=0;i+5<=w.length;i++) if(passage.includes(w.slice(i,i+5).join(" "))||r.answer.includes(w.slice(i,i+5).join(" "))) copied=true;
+  const labels=r.kps.map(k=>k[1].test(t)); const ok=!copied&&labels.every(Boolean); r.tries.push({t,labels,copied,ok}); r.disputable=!ok;
+  if(ok){ r.fb.push(["ok","Accepted. That is correct and complete, in your own words. Ask your next question."]); r.phase="done"; r.outcome="accepted"; }
+  else if(r.tries.length>=3){ r.phase="done"; r.outcome="answer shown"; r.show=true; }
+  else if(copied) r.fb.push(["warn",`Try ${r.tries.length} of 3: that is copied from the text. Use your own words.`]);
+  else if(r.tries.length==1) r.fb.push(["warn","Try 1 of 3: your answer is incomplete or incorrect. Look at the highlighted passage again."]);
+  else r.fb.push(["warn","Try 2 of 3: not yet. "+r.gap]);
+  render(); }
+function skip(){ const r=cur(); r.phase="done"; r.outcome="skipped"; r.show=true; render(); }
+function dispute(){ const r=cur(); r.phase="done"; r.outcome="disputed"; r.fb.push(["warn","Recorded as disputed. Your answer is kept and will be listed in the report."]); render(); }
+
+// shared widgets
+const cite = r => `<span class="cite" onclick="document.querySelector('.pl.hl')?.scrollIntoView({block:'center',behavior:'smooth'})">bert.pdf, p. ${r.page}, para ${r.para}, lines ${r.from}–${r.to}</span>`;
+const answerBlock = r => r.kind=="notcovered" ? `<div class="fb warn">Your documents do not cover this. Try another question.</div>` : `<div class="ans">${esc(r.answer)}</div>${cite(r)}`;
+const verdictBtns = () => `<div>Is this answer…</div><div class="verdicts">${["correct","wrong","incomplete","irrelevant"].map(v=>`<button onclick="verdict('${v}')">${v[0].toUpperCase()+v.slice(1)}</button>`).join("")}</div>`;
+const fbs = r => r.fb.map(f=>`<div class="fb ${f[0]}">${esc(f[1])}</div>`).join("");
+const writeBox = r => `<textarea id="pin" rows="3" placeholder="Write the answer in your own words…"></textarea><div class="row"><button class="pri" onclick="submitTry()">Submit</button><span class="tries">Try ${r.tries.length+1} of 3</span><span style="flex:1"></span>${r.disputable?`<button class="txt" onclick="dispute()">I think my answer was right</button>`:""}<button class="txt" onclick="skip()">Show me the answer</button></div>`;
+const shown = r => !r.show?"":`<div class="fb"><b>The answer:</b> ${esc(r.correct)}${r.kps.map((k,i)=>`<div class="kp">${(r.tries.at(-1)?.labels[i])?"✓":"✗"} ${esc(k[0])}</div>`).join("")}<div class="row"><button class="pri" onclick="cur().show=false;cur().acked=true;render()">Got it</button></div></div>`;
+const askBox = () => { const ready=!S.busy&&(!cur()||(cur().phase=="done"&&!cur().show)); return `<div class="row" style="flex-wrap:nowrap"><input type="text" id="qin" placeholder="${ready?esc(SCRIPT[S.i%SCRIPT.length].suggest):"Finish this round first"}" ${ready?"":"disabled"} onkeydown="if(event.key=='Enter')ask()"><button class="pri" onclick="ask()" ${ready?"":"disabled"}>Ask</button></div>`; };
+function pageView(r){ const p=r&&r.page||4, on=r&&r.kind!="notcovered"&&r.phase!="thinking";
+  return `<div class="pghead">bert.pdf · page ${p}</div><div class="page">${PAGE[p].map(l=>l?`<div class="pl ${on&&l[0]>=r.from&&l[0]<=r.to?"hl":""}"><span class="n">${l[0]}</span><span>${esc(l[1])}</span></div>`:`<div class="pl gap"></div>`).join("")}</div>`; }
+const roundBody = r => `<div class="q">${esc(r.q)}</div>${r.phase=="thinking"?`<div class="status">${S.busy}</div>`:answerBlock(r)}${r.phase=="judge"?verdictBtns():""}${r.verdict?`<div class="tries">You said: ${r.verdict}</div>`:""}${fbs(r)}${r.phase=="write"?writeBox(r):""}${shown(r)}${r.phase=="done"?`<div class="tries">Outcome: ${r.outcome}</div>`:""}`;
+
+const R = {
+ A(){ return `<div class="A"><div class="left"><div class="thread">${S.rounds.map(r=>`<div class="card">${roundBody(r)}</div>`).join("")||`<div class="status">Ask a question about your documents to start.</div>`}</div>${askBox()}</div><div class="right">${pageView(cur())}</div></div>`; },
+ B(){ const r=cur(), ph=!r?"ask":r.phase; const order=["ask","judge","write","done"], at=order.indexOf(ph=="thinking"?"ask":ph);
+   const steps=["Ask","Judge","Read and write","Done"].map((s,i)=>`<span class="${i==at?"on":i<at?"past":""}">${i+1}. ${s}</span>`).join("");
+   return `<div class="B"><div class="hist">${S.rounds.filter(x=>x.phase=="done"&&x!==r).map((x,i)=>`<span class="chip">Round ${i+1}: ${x.outcome}</span>`).join("")}</div><div class="steps">${steps}</div>
+   <div class="card">${!r||(r.phase=="done"&&!r.show&&r.moved)?askBox():roundBody(r)}${r&&r.phase=="done"&&!r.show&&!r.moved?`<div class="row"><button class="pri" onclick="cur().moved=true;render()">Next question</button></div>`:""}</div>
+   ${r&&r.kind!="notcovered"&&r.phase!="thinking"&&!r.moved?`<details ${r.phase=="write"?"open":""} style="margin-top:12px"><summary>Cited passage</summary>${pageView(r)}</details>`:""}</div>`; },
+ D(){ const r=cur(), ph=!r?"ask":r.phase; const order=["ask","judge","write","done"], at=order.indexOf(ph=="thinking"||(r&&r.moved)?"ask":ph);
+   const steps=["Ask","Judge","Read and write","Done"].map((s,i)=>`<span class="${i==at?"on":i<at?"past":""}">${i+1}. ${s}</span>`).join("");
+   const asking=!r||(r.phase=="done"&&!r.show&&r.moved);
+   return `<div class="C" style="grid-template-columns:1fr 400px"><div class="doc">${pageView(asking?null:r)}</div><div class="side">
+   <div class="hist">${S.rounds.filter(x=>x.phase=="done"&&(x!==r||r.moved)).map((x,i)=>`<span class="chip">Round ${i+1}: ${x.outcome}</span>`).join("")}</div>
+   <div class="steps" style="margin:0">${steps}</div>
+   <div>${asking?`<div class="status" style="margin-bottom:8px">Ask a question. The passage it rests on will be highlighted in the document.</div>${askBox()}`:roundBody(r)}
+   ${r&&r.phase=="done"&&!r.show&&!r.moved?`<div class="row"><button class="pri" onclick="cur().moved=true;render()">Next question</button></div>`:""}</div></div></div>`; },
+ C(){ const r=cur(); return `<div class="C"><div class="doc">${pageView(r)}</div><div class="side">${r?`<div>${roundBody(r)}</div>`:`<div class="status">Ask a question. The passage it rests on will be highlighted in the document.</div>`}<span style="flex:1"></span>${S.rounds.length>1?`<div class="tries">Earlier: ${S.rounds.slice(0,-1).map(x=>x.outcome).join(", ")}</div>`:""}${askBox()}</div></div>`; }
+};
+function render(){ document.getElementById("app").innerHTML=R[variant](); document.getElementById("swl").textContent=`${variant} — ${V[variant]}`;
+  document.getElementById("count").textContent=`Round ${S.rounds.length}`; const t=document.querySelector(".thread"); if(t) t.scrollTop=t.scrollHeight;
+  document.getElementById("dbg").textContent=JSON.stringify(S.rounds.map(r=>({kind:r.kind,phase:r.phase,verdict:r.verdict,tries:r.tries.map(t=>({ok:t.ok,copied:t.copied,labels:t.labels})),outcome:r.outcome})),null,1);
+  (document.getElementById("pin")||document.getElementById("qin"))?.focus(); }
+reset();
+</script></body></html>

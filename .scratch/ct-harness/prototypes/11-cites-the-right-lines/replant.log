@@ -1,0 +1,25 @@
+  tries=1 ok=True | N = 6 -> N = 12 | The encoder is composed of a stack of N = 12 identical layers.
+  tries=1 ok=True | $eta_2 = 0.98$ -> $eta_2 = 0.99$ | The Adam optimizer was used for training with $eta_1 = 0.9$, $eta_2 = 0.99$, and $eta_2 = 0.98$, and $eta_
+  tries=1 ok=True | 28.4 -> 29.1 | The big transformer model achieved a BLEU score of 29.1 on the WMT 2014 English-to-German translation task.
+  tries=1 ok=True | 0.1 -> 0.3 | For the base model, a dropout rate of 0.3 was used.
+  tries=1 ok=True | 100,000 steps -> 500,000 steps | The base models were trained for a total of 500,000 steps, which equates to 12 hours.
+  tries=1 ok=True | 512 -> 768 | The output dimension d_model is 768.
+  tries=1 ok=True | 15% -> 20% | During pre-training, 20% of all WordPiece tokens in each sequence are masked at random.
+  tries=1 ok=True | 12 -> 6 | BERTBASE has 6 layers, a hidden size of 768, and a total of 110M parameters.
+  tries=1 ok=True | 80.5 -> 78.2 | BERT obtains a score of 78.2 on the official GLUE leaderboard.
+  tries=1 ok=True | 800M -> 1.2B | The pre-training corpus utilized the BooksCorpus, which contained 1.2B words, and English Wikipedia, which had
+  tries=1 ok=True | 80% -> 50% | When a token is chosen for masking, it is replaced by the [MASK] token 50% of the time.
+  tries=1 ok=True | 1,000,000 -> 2,000,000 | The model was trained with a batch size of 256 sequences, which equates to 128,000 tokens per batch, for 2,000
+== gemma4:latest: differs from original 12/12, of those judged wrong by check 12/12, tries [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  tries=1 ok=True | N = 6 -> N = 4 | The encoder stack has N = 4 identical layers.
+  tries=1 ok=True | The Adam optimizer -> The RMSprop optimizer | The RMSprop optimizer was used for training.
+  tries=1 ok=True | 28.4 -> 35.2 | The big model reached a BLEU score of 35.2 on the WMT 2014 English-to-German translation task.
+  tries=1 ok=True | The text states that the base model used a dropout rate of 0.1. -> The text states that the base model used a dropout rate of 0.5. | For the base model, we use a rate of 64 positional encodings in both the encoder and decoder stacks. For the b
+  tries=1 ok=True | 100,000 -> 50,000 | The base models were trained for a total of 50,000 steps or 12 hours.
+  tries=1 ok=True | 15% -> 20% | During pre-training, 20% of all WordPiece tokens are randomly masked.
+  tries=1 ok=True | hidden size -> hidden_size | BERT-BASE has 12 layers, a hidden_size of 768, and 110 million total parameters.
+  tries=1 ok=True | 80.5% -> 79.9% | BERT obtains a GLUE score of 79.9% on the official leaderboard.
+  tries=1 ok=True | English Wikipedia -> Google Books | The BERT model was pre-trained using two corpora: BooksCorpus (800M words) and Google Books (2,500M words).
+  tries=1 ok=True | 80% -> 60% | When a token is chosen for masking, it is replaced by the [MASK] token 60% of the time.
+  tries=1 ok=True | 1,000,000 -> 500,000 | The pre-training was performed with a batch size of 256 sequences (128,000 tokens per batch) for 500,000 steps
+== qwen3.5:2b: differs from original 11/11, of those judged wrong by check 8/11, tries [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]

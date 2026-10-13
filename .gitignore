@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+frontend/dist/
+backend/app/static/
+*.sqlite
+# prototype inputs and outputs
+.scratch/ct-harness/prototypes/**/pdfs/
+.scratch/ct-harness/prototypes/**/out_*.json
