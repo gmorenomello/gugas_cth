@@ -72,6 +72,9 @@ def test_asking_reports_progress_then_the_round_with_its_citation(app):
         "verdict": None,
         "planted": None,
         "feedback": None,
+        "tries": [],
+        "correct_answer": None,
+        "key_points": None,
         "citation": [
             {
                 "document_id": document["id"],
@@ -248,3 +251,121 @@ def test_only_an_answer_can_be_judged(app):
     assert judge(client, round_id, "correct").status_code == 409
     assert judge(client, 999, "correct").status_code == 404
     assert judge(client, round_id, "maybe").status_code == 422
+
+
+COVERED = {"labels": ["covered"], "contradictions": [], "hint": ""}
+MISSING = {"labels": ["missing"], "contradictions": [], "hint": "How long exactly?"}
+
+
+@pytest.fixture
+def writing(app):
+    """A planted round, judged, waiting for its paraphrase. Returns (client, session, round_id)."""
+
+    def start(*grading_replies, own_words_threshold=50):
+        client, session, _ = app([*PLANTED_ROUND, *grading_replies], share_correct=0)
+        client.app.state.settings.own_words_threshold = own_words_threshold
+        round_id = ask(client, session)[-1]["round"]["id"]
+        judge(client, round_id, "wrong")
+        return client, session, round_id
+
+    return start
+
+
+def attempt(client, round_id, text="Cats are asleep for two thirds of the day."):
+    return client.post(f"/api/rounds/{round_id}/tries", json={"text": text})
+
+
+def end(client, round_id, outcome):
+    return client.post(f"/api/rounds/{round_id}/outcome", json={"outcome": outcome})
+
+
+def test_an_accepted_paraphrase_ends_the_round_and_shows_the_correct_answer(writing):
+    client, session, round_id = writing(COVERED)
+    view = attempt(client, round_id).json()
+    assert view["outcome"] == "accepted"
+    assert view["correct_answer"] == "Sixteen hours."
+    assert view["key_points"] == [{"text": "A cat sleeps sixteen hours.", "label": "covered"}]
+    assert [t["text"] for t in view["tries"]] == ["Cats are asleep for two thirds of the day."]
+    assert "Accepted" in view["tries"][0]["feedback"]
+    assert rounds(client, session) == [view]
+
+
+def test_three_failed_tries_show_the_answer_and_no_fourth_is_taken(writing):
+    client, _, round_id = writing(MISSING, MISSING, MISSING)
+    first = attempt(client, round_id, "They sleep.").json()
+    assert (first["outcome"], first["correct_answer"], first["key_points"]) == (None, None, None)
+    assert "incomplete" in first["tries"][0]["feedback"]
+    second = attempt(client, round_id, "They sleep a lot.").json()
+    assert "How long exactly?" in second["tries"][1]["feedback"]
+    third = attempt(client, round_id, "They sleep all day.").json()
+    assert third["outcome"] == "answer shown"
+    assert third["correct_answer"] == "Sixteen hours."
+    assert third["key_points"] == [{"text": "A cat sleeps sixteen hours.", "label": "missing"}]
+    assert len(third["tries"]) == 3
+    assert attempt(client, round_id).status_code == 409
+
+
+def test_a_copied_try_is_rejected_and_counts_as_a_try(writing):
+    client, _, round_id = writing(COVERED)
+    view = attempt(client, round_id, "A cat sleeps sixteen hours.").json()  # the passage itself
+    assert view["outcome"] is None and len(view["tries"]) == 1
+    assert "own words" in view["tries"][0]["feedback"]
+
+
+def test_the_own_words_threshold_is_a_setting(writing):
+    client, _, round_id = writing(COVERED, own_words_threshold=100)
+    assert attempt(client, round_id, "A cat sleeps sixteen hours.").json()["outcome"] == "accepted"
+
+
+@pytest.mark.parametrize(
+    ("failure", "error"),
+    [
+        (ProviderUnreachable("down"), {"error": "unreachable"}),
+        (ModelMissing("m"), {"error": "model_missing", "model": "m"}),
+        (UnusableReply("x"), {"error": "unusable_reply"}),
+    ],
+)
+def test_a_failure_while_grading_does_not_count_as_a_try(writing, failure, error):
+    client, session, round_id = writing(failure, failure, COVERED)
+    response = attempt(client, round_id)
+    assert (response.status_code, response.json()["detail"]) == (502, error)
+    assert rounds(client, session)[0]["tries"] == []
+    if not isinstance(failure, UnusableReply):  # that one used up both scripted failures
+        attempt(client, round_id)
+    assert attempt(client, round_id).json()["tries"][0]["feedback"].startswith("Accepted")
+
+
+def test_show_me_the_answer_skips_the_round_from_the_first_try(writing):
+    client, _, round_id = writing()
+    view = end(client, round_id, "skipped").json()
+    assert (view["outcome"], view["correct_answer"]) == ("skipped", "Sixteen hours.")
+    assert view["key_points"] == [{"text": "A cat sleeps sixteen hours.", "label": None}]
+    assert attempt(client, round_id).status_code == 409
+    assert end(client, round_id, "skipped").status_code == 409
+
+
+def test_a_rejection_can_be_disputed_and_the_text_is_kept(writing):
+    client, _, round_id = writing(MISSING)
+    assert end(client, round_id, "disputed").status_code == 409  # nothing rejected yet
+    attempt(client, round_id, "They sleep sixteen hours, I am sure.")
+    view = end(client, round_id, "disputed").json()
+    assert view["outcome"] == "disputed"
+    assert view["tries"][0]["text"] == "They sleep sixteen hours, I am sure."
+
+
+def test_only_a_judged_round_still_open_takes_a_paraphrase(app):
+    client, session, _ = app(CORRECT_ROUND)
+    round_id = ask(client, session)[-1]["round"]["id"]
+    assert attempt(client, round_id).status_code == 409  # not judged yet
+    assert end(client, round_id, "skipped").status_code == 409
+    judge(client, round_id, "correct")  # confirmed: nothing to write
+    assert attempt(client, round_id).status_code == 409
+    assert attempt(client, 999).status_code == 404
+    assert attempt(client, round_id, "  ").status_code == 422
+
+
+def test_a_paraphrase_is_never_judged_against_the_planted_answer(writing):
+    client, _, round_id = writing(COVERED)
+    attempt(client, round_id)
+    sent = json.dumps(client.app.state.provider.calls[-1]["messages"])
+    assert "Six hours." not in sent and "A cat sleeps sixteen hours." in sent

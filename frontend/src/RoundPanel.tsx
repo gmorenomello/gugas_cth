@@ -21,11 +21,15 @@ import {
 } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 
-import type { AskFailure, AskResult, AskStatus, Passage, Round, Verdict } from "./api";
+import type { AskResult, AskStatus, Passage, Round, Verdict } from "./api";
+import { type Failure, failureMessage } from "./messages";
+import { AnswerRevealed, Write } from "./Paraphrase";
 
 type Props = {
   ask: (question: string, requestId: string, onStatus: (status: AskStatus) => void) => Promise<AskResult>;
   judge: (roundId: number, verdict: Verdict) => Promise<Round>;
+  tryParaphrase: (roundId: number, text: string) => Promise<Round | Failure>;
+  endRound: (roundId: number, outcome: "skipped" | "disputed") => Promise<Round>;
   cancel: (requestId: string) => Promise<unknown>;
   earlier: Round[];
   onShowPassage: (passage: Passage) => void;
@@ -36,7 +40,6 @@ type Phase =
   | { kind: "asking" }
   | { kind: "working"; requestId: string; status: AskStatus | null }
   | { kind: "showing"; round: Round };
-type Failure = AskFailure | { error: "service" };
 
 const SLOW_AFTER_MS = 20_000;
 const STATUS: Record<AskStatus, string> = {
@@ -58,30 +61,13 @@ function stepOf(round: Round) {
   return round.verdict ? 2 : 1;
 }
 const standing = (round: Round) => round.outcome ?? (round.verdict ? "to write" : "to judge");
-const count = (n: number) => n.toLocaleString("en-US");
 
 export function citationLabel(p: Passage) {
   const lines = p.line_from === p.line_to ? `line ${p.line_from}` : `lines ${p.line_from}–${p.line_to}`;
   return `${p.document_name}, p. ${p.page}, para ${p.paragraph}, ${lines}`;
 }
 
-// What happened, why, and what to do next (spec section 13).
-function failureMessage(failure: Failure) {
-  switch (failure.error) {
-    case "unreachable":
-      return "CT_Harness lost its connection to Ollama. Check that Ollama is running, then try again.";
-    case "unusable_reply":
-      return "The model gave an unusable reply. Try again, or choose a stronger model.";
-    case "model_missing":
-      return `The model ${failure.model} is not installed in Ollama. Install it with “ollama pull ${failure.model}”, then try again.`;
-    case "too_long":
-      return `These documents need about ${count(failure.needed)} tokens, but the reading length is ${count(failure.reading_length)}. Raise the reading length or use shorter documents. Searching long documents is not built yet.`;
-    case "service":
-      return "CT_Harness cannot reach its own service. Restart CT_Harness, then try again.";
-  }
-}
-
-export function RoundPanel({ ask, judge, cancel, earlier, onShowPassage, onRound }: Props) {
+export function RoundPanel({ ask, judge, tryParaphrase, endRound, cancel, earlier, onShowPassage, onRound }: Props) {
   const [question, setQuestion] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "asking" });
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -135,10 +121,9 @@ export function RoundPanel({ ask, judge, cancel, earlier, onShowPassage, onRound
     setPhase({ kind: "asking" });
   }
 
-  async function confirm(round: Round, verdict: Verdict) {
-    const judged = await judge(round.id, verdict);
-    onRound(judged);
-    setPhase({ kind: "showing", round: judged });
+  function update(round: Round) {
+    onRound(round);
+    setPhase({ kind: "showing", round });
   }
 
   const step = phase.kind === "showing" ? stepOf(phase.round) : 0;
@@ -156,7 +141,14 @@ export function RoundPanel({ ask, judge, cancel, earlier, onShowPassage, onRound
           key={phase.round.id}
           round={phase.round}
           onShowPassage={onShowPassage}
-          onConfirm={(verdict) => confirm(phase.round, verdict)}
+          onConfirm={async (verdict) => update(await judge(phase.round.id, verdict))}
+          onTry={async (text) => {
+            const result = await tryParaphrase(phase.round.id, text);
+            if ("error" in result) return result;
+            update(result);
+            return null;
+          }}
+          onEnd={async (outcome) => update(await endRound(phase.round.id, outcome))}
           onNext={() => setPhase({ kind: "asking" })}
         />
       ) : (
@@ -222,10 +214,12 @@ type ShownProps = {
   round: Round;
   onShowPassage: (p: Passage) => void;
   onConfirm: (verdict: Verdict) => Promise<void>;
+  onTry: (text: string) => Promise<Failure | null>;
+  onEnd: (outcome: "skipped" | "disputed") => Promise<void>;
   onNext: () => void;
 };
 
-function ShownRound({ round, onShowPassage, onConfirm, onNext }: ShownProps) {
+function ShownRound({ round, onShowPassage, onConfirm, onTry, onEnd, onNext }: ShownProps) {
   const toJudge = round.answer !== null && round.verdict === null;
   return (
     <Stack spacing={1.5}>
@@ -269,16 +263,18 @@ function ShownRound({ round, onShowPassage, onConfirm, onNext }: ShownProps) {
               {round.feedback}
             </Alert>
           )}
-          {round.verdict && !round.outcome && (
-            <Typography variant="caption" color="text.secondary">
-              Writing your answer here is not built yet. For now, read the passage and move on.
-            </Typography>
+          {round.verdict && !round.outcome ? (
+            <Write round={round} onTry={onTry} onEnd={onEnd} />
+          ) : (
+            <>
+              <AnswerRevealed round={round} />
+              <Box>
+                <Button variant="contained" onClick={onNext}>
+                  Next question
+                </Button>
+              </Box>
+            </>
           )}
-          <Box>
-            <Button variant="contained" onClick={onNext}>
-              Next question
-            </Button>
-          </Box>
         </>
       )}
     </Stack>

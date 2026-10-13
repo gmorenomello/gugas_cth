@@ -1,5 +1,7 @@
 """A scripted provider for tests. Never calls a model."""
 
+import itertools
+
 from app.providers.base import PromptTooLong, ProviderUnreachable
 
 
@@ -28,3 +30,20 @@ class FakeProvider:
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+
+class ScriptedProvider:
+    """For the end-to-end test: each call gets the next scripted reply of the shape it asks
+    for, round and round, so the script does not depend on how many calls a round makes."""
+
+    def __init__(self, replies: list[dict]):
+        by_shape: dict[frozenset, list[dict]] = {}
+        for reply in replies:
+            by_shape.setdefault(frozenset(reply), []).append(reply)
+        self._replies = {shape: itertools.cycle(same) for shape, same in by_shape.items()}
+
+    def version(self) -> str:
+        return "0.40.2"
+
+    def chat_json(self, model, messages, schema, reading_length) -> dict:
+        return next(self._replies[frozenset(schema["required"])])

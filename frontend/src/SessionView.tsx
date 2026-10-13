@@ -87,6 +87,8 @@ export function SessionView({ sessionId, refused, onLeave }: Props) {
           <RoundPanel
             ask={(question, requestId, onStatus) => api.ask(sessionId, question, requestId, onStatus)}
             judge={api.judge}
+            tryParaphrase={api.tryParaphrase}
+            endRound={api.endRound}
             cancel={api.cancelQuestion}
             earlier={rounds}
             onShowPassage={showPassage}

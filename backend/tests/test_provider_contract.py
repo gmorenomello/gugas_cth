@@ -46,3 +46,19 @@ def test_refuses_a_prompt_longer_than_the_reading_length(provider):
 def test_unreachable_provider_says_so():
     with pytest.raises(ProviderUnreachable):
         OllamaProvider("http://127.0.0.1:9").version()
+
+
+def test_the_scripted_provider_answers_by_the_shape_asked_for():
+    from app.providers.fake import ScriptedProvider
+
+    provider = ScriptedProvider([{"a": 1}, {"b": 1, "c": 1}, {"a": 2}])
+
+    def ask(*required):
+        return provider.chat_json("m", [], {"required": list(required)}, 8192)
+
+    assert [ask("a"), ask("c", "b"), ask("a"), ask("a")] == [
+        {"a": 1},
+        {"b": 1, "c": 1},
+        {"a": 2},
+        {"a": 1},
+    ]

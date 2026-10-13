@@ -1,4 +1,4 @@
-import type { Refused } from "./api";
+import type { AskFailure, Refused } from "./api";
 
 // What happened, why, and what to do next (spec section 13).
 const REFUSALS: Record<Refused["reason"], (name: string) => string> = {
@@ -14,4 +14,23 @@ export const refusalMessage = ({ name, reason }: Refused) => REFUSALS[reason](na
 export function uncitableMessage(name: string, pages: number[]) {
   const list = pages.length === 1 ? `Page ${pages[0]} has` : `Pages ${pages.join(", ")} have`;
   return `${name}: ${list} no readable text and cannot be cited.`;
+}
+
+export type Failure = AskFailure | { error: "service" };
+const count = (n: number) => n.toLocaleString("en-US");
+
+// What happened, why, and what to do next (spec section 13).
+export function failureMessage(failure: Failure) {
+  switch (failure.error) {
+    case "unreachable":
+      return "CT_Harness lost its connection to Ollama. Check that Ollama is running, then try again.";
+    case "unusable_reply":
+      return "The model gave an unusable reply. Try again, or choose a stronger model.";
+    case "model_missing":
+      return `The model ${failure.model} is not installed in Ollama. Install it with “ollama pull ${failure.model}”, then try again.`;
+    case "too_long":
+      return `These documents need about ${count(failure.needed)} tokens, but the reading length is ${count(failure.reading_length)}. Raise the reading length or use shorter documents. Searching long documents is not built yet.`;
+    case "service":
+      return "CT_Harness cannot reach its own service. Restart CT_Harness, then try again.";
+  }
 }

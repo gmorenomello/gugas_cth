@@ -21,6 +21,9 @@ const answered: Round = {
   verdict: null,
   planted: null,
   feedback: null,
+  tries: [],
+  correct_answer: null,
+  key_points: null,
   citation: [passage, { ...passage, page: 9, paragraph: 2, line_from: 3, line_to: 3 }],
 };
 
@@ -45,6 +48,8 @@ function show(ask: Ask, earlier: Round[] = [], judge: (id: number, verdict: Verd
   const props = {
     ask: vi.fn(ask),
     judge: vi.fn(judge),
+    tryParaphrase: vi.fn(),
+    endRound: vi.fn(),
     cancel: vi.fn(async () => undefined),
     onShowPassage: vi.fn(),
     onRound: vi.fn(),
@@ -198,7 +203,7 @@ test("after 20 seconds it says this can take a while and offers Cancel, which ke
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const cancel = vi.fn(async () => undefined);
   const onRound = vi.fn();
-  render(<RoundPanel earlier={[]} ask={wait.ask} judge={vi.fn()} cancel={cancel} onShowPassage={vi.fn()} onRound={onRound} />);
+  render(<RoundPanel earlier={[]} ask={wait.ask} judge={vi.fn()} tryParaphrase={vi.fn()} endRound={vi.fn()} cancel={cancel} onShowPassage={vi.fn()} onRound={onRound} />);
   await type(user, "Slow one{Control>}{Enter}{/Control}");
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   act(() => vi.advanceTimersByTime(20_000));

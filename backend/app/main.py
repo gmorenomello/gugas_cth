@@ -1,4 +1,3 @@
-import itertools
 import json
 import os
 from pathlib import Path
@@ -8,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.documents.routes import documents_router
 from app.providers.base import MINIMUM_VERSION, Provider, ProviderUnreachable, meets_minimum
-from app.providers.fake import FakeProvider
+from app.providers.fake import ScriptedProvider
 from app.providers.ollama import OllamaProvider
 from app.rounds.routes import Settings, fit, rounds_router
 from app.storage import Storage
@@ -18,8 +17,8 @@ STATIC = Path(__file__).parent / "static"
 
 def provider_from_environment() -> Provider:
     scripted = os.environ.get("CT_FAKE_REPLIES")
-    if scripted:  # the end-to-end test: a JSON list of replies, handed out in a loop
-        return FakeProvider(version="0.40.2", replies=itertools.cycle(json.loads(scripted)))
+    if scripted:  # the end-to-end test: a JSON list of replies, picked by the shape asked for
+        return ScriptedProvider(json.loads(scripted))
     return OllamaProvider(os.environ.get("OLLAMA_URL", "http://localhost:11434"))
 
 
@@ -43,7 +42,7 @@ def create_app(
             else share_correct
         ),
     )
-    app.state.settings = settings
+    app.state.settings, app.state.provider = settings, provider
     app.include_router(documents_router(storage, lambda db, id: fit(db, id, settings)))
     app.include_router(rounds_router(storage, provider, settings))
 

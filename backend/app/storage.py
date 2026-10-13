@@ -70,6 +70,19 @@ MIGRATIONS = [
     ALTER TABLE round ADD COLUMN verdict TEXT;
     ALTER TABLE round ADD COLUMN judged_at TEXT;
     """,
+    """
+    CREATE TABLE try (
+        round_id INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+        number INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        labels TEXT NOT NULL,
+        copied INTEGER NOT NULL,
+        feedback TEXT NOT NULL,
+        submitted_at TEXT NOT NULL,
+        PRIMARY KEY (round_id, number)
+    ) WITHOUT ROWID;
+    ALTER TABLE round ADD COLUMN ended_at TEXT;
+    """,
 ]
 
 

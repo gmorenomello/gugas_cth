@@ -115,8 +115,8 @@ Source: [How the search step picks paragraphs](issues/14-search-step.md).
 - Each try is judged against the round's fixed key points. A planted answer is never part of the yardstick.
 - The model labels each key point as covered, missing or contradicted. Code decides: accepted when every key point is covered, none is contradicted, and the own-words check passes.
 - True information from outside the passage is ignored. Any language is accepted.
-- Own-words check, by code: the share of the try that is word-for-word runs from the passage or the system's answer. Above a threshold (a setting) the try is rejected with "use your own words". Pasting is not blocked. A copied try counts as a try.
-- Feedback escalates: after the first failed try, the kind of problem and a pointer to the passage; after the second, the gap named as a question; after the third, the correct answer is shown with each key point marked covered or missed.
+- Own-words check, by code: the share of the try's words that sit in a run of five or more words taken from the passage or the system's answer (built in sprint 4; default threshold 50%, a guess). Above a threshold (a setting) the try is rejected with "use your own words". Pasting is not blocked. A copied try counts as a try.
+- Feedback escalates: after the first failed try, the kind of problem and a pointer to the passage; after the second, the gap named as a question (written by the model, the one piece of feedback that is not fixed text; it is dropped unless it is a question); after the third, the correct answer is shown with each key point marked covered or missed.
 - Ways out: "Show me the answer" from the first try; "I think my answer was right" after a rejection, keeping the student's text.
 
 ### Outcomes
@@ -220,7 +220,7 @@ Every message says what happened, why if known, and what to do next, with one ma
 - **Problem PDFs:** a reason per file (scanned, password-protected, damaged). Mostly-text PDFs with a few image-only pages are accepted with a warning naming the pages that cannot be cited.
 - **Slow calls:** after 20 seconds the status line adds "this can take a minute on a local model" and a Cancel button appears.
 - **A call fails or is cancelled before the answer is shown:** no round is created and the question stays in the box.
-- **A failure after the answer is shown:** it does not count as a try; Retry is offered.
+- **A failure after the answer is shown:** it does not count as a try; the text stays and the student presses Check again. Grading has no slow notice or Cancel (one call, about seven seconds on gemma4).
 - **An unusable reply after its retry:** treated as a failed call, with "the model gave an unusable reply; try again or choose a stronger model".
 - **Cannot save:** further rounds are blocked until fixed.
 
@@ -251,7 +251,8 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 - **Ollama Cloud:** no structured output per its docs; embeddings and overflow behaviour there are unverified. The cloud route sends the student's documents off their machine.
 - **The truncation flag is undocumented.** It was read from Ollama's source and proven on 0.40.2 only.
 - **Omission plants** have not been produced reliably.
-- **The own-words threshold** has no tested default.
+- **The own-words threshold** has no tested default: 50% was chosen without real paraphrases, because usability session 1 has not been held.
+- **The hint question could give the answer away.** The grading prompt forbids it and nine live cases did not, but nothing in code checks it.
 - **The search step** is unprototyped, including the bundled embedding model's size, speed and quality.
 - **Extraction** was inspected on one page each of two academic papers. Multi-column reading order, tables and unusual layouts are unchecked. If pdfminer.six proves too weak, PyMuPDF is the alternative and requires releasing the app under AGPL.
 - **The prototype sample was small:** twelve simple factual questions, one run each.

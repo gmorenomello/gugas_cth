@@ -25,6 +25,7 @@ test("judge a planted answer, fooled once and then catching it", async ({ page }
   await page.screenshot({ path: "test-results/sprint3-feedback.png", fullPage: true });
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
+  await page.getByRole("button", { name: "Show me the answer" }).click();
   await page.getByRole("button", { name: "Next question" }).click();
   await question.fill("And again?");
   await page.getByRole("button", { name: "Ask" }).click();

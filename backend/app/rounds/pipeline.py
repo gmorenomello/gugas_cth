@@ -149,7 +149,7 @@ def answer_question(
         yield "finding"
         asked = f"DOCUMENT:\n{numbered(lines)}\n\nQUESTION: {question}"
         try:
-            (answer, cited), retries = _retried(
+            (answer, cited), retries = retried(
                 lambda asked=asked: _valid_answer(
                     call(ANSWER_PROMPT, asked, ANSWER_SCHEMA), text_of
                 )
@@ -167,7 +167,7 @@ def answer_question(
         return Answered("unreliable", answer, cited, answer_retries, 1)
 
     yield "preparing"
-    key_points, _ = _retried(
+    key_points, _ = retried(
         lambda: _valid_key_points(call(KEY_POINTS_PROMPT, case(answer, passage), KEY_POINTS_SCHEMA))
     )
     planted, plant_retries = None, 0
@@ -178,7 +178,7 @@ def answer_question(
     )
 
 
-def _retried[T](validated_call: Callable[[], T]) -> tuple[T, int]:
+def retried[T](validated_call: Callable[[], T]) -> tuple[T, int]:
     """One retry on an unusable reply. Returns the value and how many retries it took."""
     try:
         return validated_call(), 0
@@ -186,7 +186,7 @@ def _retried[T](validated_call: Callable[[], T]) -> tuple[T, int]:
         return validated_call(), 1
 
 
-def _readable(text: str) -> str:
+def readable(text: str) -> str:
     # control characters come from formulas the model failed to escape; newlines become spaces
     kept = "".join(" " if c in "\n\t" else c for c in text if c in "\n\t" or c.isprintable())
     return " ".join(kept.split())
@@ -201,14 +201,14 @@ def _valid_answer(reply: dict, text_of: dict[int, str]) -> tuple[str, list[int]]
     if not isinstance(answer, str) or not answer.strip() or not isinstance(lines, list):
         raise UnusableReply(f"wrong shape: {reply!r}")
     cited = sorted({n for n in lines if isinstance(n, int) and n in text_of})
-    return _readable(answer), cited
+    return readable(answer), cited
 
 
 def _valid_key_points(reply: dict) -> list[str]:
     listed = reply.get("key_points")
     if not isinstance(listed, list):
         raise UnusableReply(f"wrong shape: {reply!r}")
-    key_points = [_readable(point) for point in listed if isinstance(point, str) and point.strip()]
+    key_points = [readable(point) for point in listed if isinstance(point, str) and point.strip()]
     if not key_points:
         raise UnusableReply(f"no key points: {reply!r}")
     return key_points
@@ -219,5 +219,5 @@ def _valid_plant(reply: dict) -> Plant | None:
     fields = [reply.get(key) for key in ("planted", "fact_changed_from", "fact_changed_to")]
     if not all(isinstance(field, str) and field.strip() for field in fields):
         return None
-    planted = Plant(*map(_readable, fields))
+    planted = Plant(*map(readable, fields))
     return None if _same(planted.fact_from, planted.fact_to) else planted

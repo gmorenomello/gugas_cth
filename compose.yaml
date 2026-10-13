@@ -10,6 +10,7 @@ services:
       - CT_MODEL
       - CT_READING_LENGTH
       - CT_SHARE_CORRECT
+      - CT_OWN_WORDS_THRESHOLD
       - CT_FAKE_REPLIES
     volumes:
       - ct_harness_data:/data

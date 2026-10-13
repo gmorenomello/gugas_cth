@@ -20,7 +20,18 @@ export type Passage = {
   line_to: number;
   text: string;
 };
-export type Outcome = "confirmed" | "not covered" | "unreliable";
+export type Outcome =
+  | "confirmed"
+  | "accepted"
+  | "answer shown"
+  | "skipped"
+  | "disputed"
+  | "not covered"
+  | "not found"
+  | "unreliable"
+  | "abandoned";
+export type Try = { text: string; feedback: string };
+export type KeyPoint = { text: string; label: "covered" | "missing" | "contradicted" | null };
 export type Verdict = "correct" | "wrong" | "incomplete" | "irrelevant";
 export type Round = {
   id: number;
@@ -31,6 +42,10 @@ export type Round = {
   verdict: Verdict | null;
   planted: boolean | null;
   feedback: string | null;
+  tries: Try[];
+  // These two arrive only when the paraphrase is over.
+  correct_answer: string | null;
+  key_points: KeyPoint[] | null;
   citation: Passage[];
 };
 export type AskStatus = "finding" | "checking" | "preparing";
@@ -59,6 +74,22 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ verdict }),
+    }).then(json<Round>),
+  /** One try at the paraphrase. A failed model call comes back as a failure and uses up no try. */
+  async tryParaphrase(roundId: number, text: string): Promise<Round | AskFailure> {
+    const response = await fetch(`/api/rounds/${roundId}/tries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (response.status === 502) return (await response.json()).detail;
+    return json<Round>(response);
+  },
+  endRound: (roundId: number, outcome: "skipped" | "disputed") =>
+    fetch(`/api/rounds/${roundId}/outcome`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome }),
     }).then(json<Round>),
   cancelQuestion: (requestId: string) =>
     fetch(`/api/questions/${requestId}/cancel`, { method: "POST" }),
