@@ -12,11 +12,14 @@ LINES = [
 GOOD = {"answer": "About sixteen hours.", "lines": [2]}
 SUPPORTED = {"supported": True}
 UNSUPPORTED = {"supported": False}
+KEY_POINTS = {"key_points": ["A cat sleeps sixteen hours."]}
 
 
 def run(*replies, lines=LINES, reading_length=8192):
     provider = FakeProvider(version="0.40.2", replies=list(replies))
-    steps = answer_question(provider, "any-model", reading_length, lines, "How long do cats sleep?")
+    steps = answer_question(
+        provider, "any-model", reading_length, lines, "How long do cats sleep?", share_correct=100
+    )
     statuses = []
     try:
         while True:
@@ -27,15 +30,15 @@ def run(*replies, lines=LINES, reading_length=8192):
 
 
 def test_a_supported_answer_comes_back_with_the_lines_it_rests_on():
-    result, statuses, _ = run(GOOD, SUPPORTED)
+    result, statuses, _ = run(GOOD, SUPPORTED, KEY_POINTS)
     assert (result.outcome, result.answer, result.cited) == (None, "About sixteen hours.", [2])
     assert (result.answer_retries, result.support_retries) == (0, 0)
-    assert statuses == ["finding", "checking"]
+    assert statuses == ["finding", "checking", "preparing"]
 
 
 def test_the_model_is_sent_every_line_with_its_number_and_the_question(tmp_path):
-    _, _, provider = run(GOOD, SUPPORTED)
-    answer_call, support_call = provider.calls
+    _, _, provider = run(GOOD, SUPPORTED, KEY_POINTS)
+    answer_call, support_call, _ = provider.calls
     assert "[2] A typical cat sleeps sixteen hours." in answer_call["messages"][-1]["content"]
     assert "How long do cats sleep?" in answer_call["messages"][-1]["content"]
     # the support check sees only the cited text and the answer, not the whole document
@@ -45,7 +48,7 @@ def test_the_model_is_sent_every_line_with_its_number_and_the_question(tmp_path)
 
 
 def test_line_numbers_that_do_not_exist_are_dropped():
-    result, _, _ = run({"answer": "Sixteen hours.", "lines": [2, 99, 0, -1]}, SUPPORTED)
+    result, _, _ = run({"answer": "Sixteen hours.", "lines": [2, 99, 0, -1]}, SUPPORTED, KEY_POINTS)
     assert result.cited == [2]
 
 
@@ -67,12 +70,12 @@ def test_an_answer_resting_on_no_real_line_means_not_covered(lines):
     ],
 )
 def test_a_malformed_reply_is_retried_once(bad):
-    result, _, _ = run(bad, GOOD, SUPPORTED)
+    result, _, _ = run(bad, GOOD, SUPPORTED, KEY_POINTS)
     assert (result.answer, result.answer_retries) == ("About sixteen hours.", 1)
 
 
 def test_a_reply_that_is_not_json_is_retried_once():
-    result, _, _ = run(UnusableReply("not json"), GOOD, SUPPORTED)
+    result, _, _ = run(UnusableReply("not json"), GOOD, SUPPORTED, KEY_POINTS)
     assert result.answer_retries == 1
 
 
@@ -84,11 +87,11 @@ def test_two_malformed_replies_fail_the_question():
 def test_an_unsupported_answer_is_asked_again_once():
     better = {"answer": "Sixteen hours a day.", "lines": [2]}
     result, statuses, _ = run(
-        {"answer": "Ten hours.", "lines": [3]}, UNSUPPORTED, better, SUPPORTED
+        {"answer": "Ten hours.", "lines": [3]}, UNSUPPORTED, better, SUPPORTED, KEY_POINTS
     )
     assert (result.outcome, result.answer) == (None, "Sixteen hours a day.")
     assert (result.answer_retries, result.support_retries) == (1, 1)
-    assert statuses == ["finding", "checking", "finding", "checking"]
+    assert statuses == ["finding", "checking", "finding", "checking", "preparing"]
 
 
 def test_an_answer_unsupported_twice_is_unreliable():
@@ -111,5 +114,7 @@ def test_a_prompt_the_provider_refuses_as_too_long_is_reported_the_same_way():
 
 def test_stray_control_characters_in_the_answer_are_removed():
     # A model writing "\\beta" inside JSON without escaping it produces a backspace then "eta".
-    result, _, _ = run({"answer": "Adam with \x08eta = 0.9\nand so on.", "lines": [2]}, SUPPORTED)
+    result, _, _ = run(
+        {"answer": "Adam with \x08eta = 0.9\nand so on.", "lines": [2]}, SUPPORTED, KEY_POINTS
+    )
     assert result.answer == "Adam with eta = 0.9 and so on."

@@ -13,17 +13,26 @@ NOTES = [
 ]
 GOOD = {"answer": "Sixteen hours.", "lines": [2]}
 SUPPORTED = {"supported": True}
+KEY_POINTS = {"key_points": ["A cat sleeps sixteen hours."]}
+PLANT = {"fact_changed_from": "sixteen", "fact_changed_to": "six", "planted": "Six hours."}
+WRONG = {"correct_and_complete": False}
+CORRECT_ROUND = [GOOD, SUPPORTED, KEY_POINTS]
+PLANTED_ROUND = [*CORRECT_ROUND, PLANT, WRONG]
 
 
 @pytest.fixture
 def app(tmp_path):
     """Returns start(replies) -> (client, session, provider)."""
 
-    def start(replies, reading_length=8192, files=(("notes.pdf", NOTES),)):
+    def start(replies, reading_length=8192, files=(("notes.pdf", NOTES),), share_correct=100):
         provider = FakeProvider(version="0.40.2", replies=replies)
         client = TestClient(
             create_app(
-                provider, data_dir=tmp_path / "data", model="m", reading_length=reading_length
+                provider,
+                data_dir=tmp_path / "data",
+                model="m",
+                reading_length=reading_length,
+                share_correct=share_correct,
             )
         )
         uploads = [
@@ -51,15 +60,18 @@ def rounds(client, session):
 
 
 def test_asking_reports_progress_then_the_round_with_its_citation(app):
-    client, session, _ = app([GOOD, SUPPORTED])
+    client, session, _ = app(CORRECT_ROUND)
     *progress, last = ask(client, session)
-    assert progress == [{"status": "finding"}, {"status": "checking"}]
+    assert progress == [{"status": "finding"}, {"status": "checking"}, {"status": "preparing"}]
     document = session["documents"][0]
     assert last["round"] == {
         "id": 1,
         "question": "How long do cats sleep?",
         "answer": "Sixteen hours.",
         "outcome": None,
+        "verdict": None,
+        "planted": None,
+        "feedback": None,
         "citation": [
             {
                 "document_id": document["id"],
@@ -76,7 +88,7 @@ def test_asking_reports_progress_then_the_round_with_its_citation(app):
 
 
 def test_cited_lines_are_grouped_into_passages_by_paragraph(app):
-    client, session, _ = app([{"answer": "Both.", "lines": [1, 2, 3]}, SUPPORTED])
+    client, session, _ = app([{"answer": "Both.", "lines": [1, 2, 3]}, SUPPORTED, KEY_POINTS])
     citation = ask(client, session)[-1]["round"]["citation"]
     assert [(p["paragraph"], p["line_from"], p["line_to"]) for p in citation] == [
         (1, 1, 2),
@@ -87,7 +99,9 @@ def test_cited_lines_are_grouped_into_passages_by_paragraph(app):
 
 def test_lines_are_numbered_across_all_the_documents_of_a_session(app):
     files = (("a.pdf", NOTES), ("b.pdf", [pdfs.paragraphs(["Fish do not blink."])]))
-    client, session, provider = app([{"answer": "No.", "lines": [4]}, SUPPORTED], files=files)
+    client, session, provider = app(
+        [{"answer": "No.", "lines": [4]}, SUPPORTED, KEY_POINTS], files=files
+    )
     passage = ask(client, session, "Do fish blink?")[-1]["round"]["citation"][0]
     assert (passage["document_name"], passage["page"], passage["line_from"]) == ("b.pdf", 1, 1)
     assert "[4] Fish do not blink." in provider.calls[0]["messages"][-1]["content"]
@@ -142,7 +156,7 @@ def test_a_question_cancelled_while_the_model_works_creates_no_round(app):
         client.post("/api/questions/r1/cancel")
         return GOOD
 
-    client, session, _ = app([cancel_mid_call, SUPPORTED])
+    client, session, _ = app([cancel_mid_call, SUPPORTED, KEY_POINTS])
     assert ask(client, session, request_id="r1")[-1] == {"cancelled": True}
     assert rounds(client, session) == []
 
@@ -153,3 +167,84 @@ def test_an_empty_question_is_rejected(app):
         f"/api/sessions/{session['id']}/questions", json={"question": "  ", "request_id": "r"}
     )
     assert response.status_code == 422
+
+
+def judge(client, round_id, verdict):
+    return client.post(f"/api/rounds/{round_id}/verdict", json={"verdict": verdict})
+
+
+def stored(tmp_path, column):
+    import sqlite3
+
+    with sqlite3.connect(tmp_path / "data" / "ct_harness.sqlite") as db:
+        return db.execute(f"SELECT {column} FROM round").fetchone()[0]
+
+
+def test_a_planted_answer_is_served_with_the_citation_of_the_correct_answer(app, tmp_path):
+    """Acceptance check: planting never touches the citation."""
+    client, session, _ = app(CORRECT_ROUND + PLANTED_ROUND, share_correct=100)
+    correct = ask(client, session)[-1]["round"]
+    assert correct["answer"] == "Sixteen hours."
+    client.app.state.settings.share_correct = 0
+    planted = ask(client, session, request_id="r2")[-1]["round"]
+    assert planted["answer"] == "Six hours."
+    assert planted["citation"] == correct["citation"]
+
+
+def test_the_round_does_not_say_it_is_planted_until_it_is_judged(app, tmp_path):
+    client, session, _ = app(PLANTED_ROUND, share_correct=0)
+    unjudged = ask(client, session)[-1]["round"]
+    assert (unjudged["planted"], unjudged["feedback"], unjudged["verdict"]) == (None, None, None)
+    assert "Sixteen" not in json.dumps(unjudged)  # the correct answer stays on the server
+    assert rounds(client, session) == [unjudged]
+    judged = judge(client, unjudged["id"], "correct").json()
+    assert (judged["planted"], judged["verdict"], judged["outcome"]) == (True, "correct", None)
+    assert "planted" in judged["feedback"]
+    assert rounds(client, session) == [judged]
+
+
+def test_the_record_keeps_what_was_planted_and_the_key_points(app, tmp_path):
+    client, session, _ = app(PLANTED_ROUND, share_correct=0)
+    ask(client, session)
+    columns = "correct_answer, served_answer, planted, plant_kind, fact_from, fact_to, key_points"
+    with_columns = [stored(tmp_path, column) for column in columns.split(", ")]
+    assert with_columns == [
+        "Sixteen hours.",
+        "Six hours.",
+        1,
+        "error",
+        "sixteen",
+        "six",
+        '["A cat sleeps sixteen hours."]',
+    ]
+
+
+def test_judging_a_correct_answer_as_correct_confirms_the_round(app):
+    client, session, _ = app(CORRECT_ROUND)
+    round_id = ask(client, session)[-1]["round"]["id"]
+    judged = judge(client, round_id, "correct").json()
+    assert (judged["planted"], judged["outcome"]) == (False, "confirmed")
+
+
+def test_doubting_a_correct_answer_leaves_the_round_open_for_the_paraphrase(app):
+    client, session, _ = app(CORRECT_ROUND)
+    round_id = ask(client, session)[-1]["round"]["id"]
+    judged = judge(client, round_id, "incomplete").json()
+    assert (judged["planted"], judged["outcome"]) == (False, None)
+    assert "in fact correct" in judged["feedback"]
+
+
+def test_a_verdict_cannot_be_changed(app):
+    client, session, _ = app(CORRECT_ROUND)
+    round_id = ask(client, session)[-1]["round"]["id"]
+    judge(client, round_id, "wrong")
+    assert judge(client, round_id, "correct").status_code == 409
+    assert rounds(client, session)[0]["verdict"] == "wrong"
+
+
+def test_only_an_answer_can_be_judged(app):
+    client, session, _ = app([{"answer": "NOT COVERED", "lines": []}])
+    round_id = ask(client, session)[-1]["round"]["id"]
+    assert judge(client, round_id, "correct").status_code == 409
+    assert judge(client, 999, "correct").status_code == 404
+    assert judge(client, round_id, "maybe").status_code == 422

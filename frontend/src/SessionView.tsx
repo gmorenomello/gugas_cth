@@ -59,6 +59,10 @@ export function SessionView({ sessionId, refused, onLeave }: Props) {
           ))}
         </Alert>
       )}
+      <Alert severity="info" icon={false}>
+        Some answers are deliberately wrong. Check each one against the highlighted passage before
+        you judge it.
+      </Alert>
       {session.fits ? (
         <Box>
           <Chip size="small" label="Reading full text" />
@@ -82,10 +86,11 @@ export function SessionView({ sessionId, refused, onLeave }: Props) {
         <Box component="section" aria-label="Questions" sx={{ position: { md: "sticky" }, top: 16, alignSelf: "start" }}>
           <RoundPanel
             ask={(question, requestId, onStatus) => api.ask(sessionId, question, requestId, onStatus)}
+            judge={api.judge}
             cancel={api.cancelQuestion}
             earlier={rounds}
             onShowPassage={showPassage}
-            onRound={(round) => setRounds((all) => [...all, round])}
+            onRound={(round) => setRounds((all) => [...all.filter((other) => other.id !== round.id), round])}
           />
         </Box>
       </Box>

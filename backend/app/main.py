@@ -10,7 +10,7 @@ from app.documents.routes import documents_router
 from app.providers.base import MINIMUM_VERSION, Provider, ProviderUnreachable, meets_minimum
 from app.providers.fake import FakeProvider
 from app.providers.ollama import OllamaProvider
-from app.rounds.routes import ModelSettings, fit, rounds_router
+from app.rounds.routes import Settings, fit, rounds_router
 from app.storage import Storage
 
 STATIC = Path(__file__).parent / "static"
@@ -28,16 +28,22 @@ def create_app(
     data_dir: Path | None = None,
     model: str | None = None,
     reading_length: int | None = None,
+    share_correct: int | None = None,
 ) -> FastAPI:
     provider = provider or provider_from_environment()
     storage = Storage(data_dir or Path(os.environ.get("CT_DATA_DIR", "data")))
     app = FastAPI(title="CT_Harness")
-    # Until the settings screen exists (sprint 5) the model and reading length come from the
-    # environment.
-    settings = ModelSettings(
+    # Until the settings screen exists (sprint 5) these come from the environment.
+    settings = Settings(
         model=model or os.environ.get("CT_MODEL", "gemma4:latest"),
         reading_length=reading_length or int(os.environ.get("CT_READING_LENGTH", "8192")),
+        share_correct=(
+            int(os.environ.get("CT_SHARE_CORRECT", "60"))
+            if share_correct is None
+            else share_correct
+        ),
     )
+    app.state.settings = settings
     app.include_router(documents_router(storage, lambda db, id: fit(db, id, settings)))
     app.include_router(rounds_router(storage, provider, settings))
 

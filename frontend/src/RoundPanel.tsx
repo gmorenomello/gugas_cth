@@ -1,10 +1,31 @@
-import { Alert, Box, Button, CircularProgress, Divider, List, ListItemButton, Stack, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  FormHelperText,
+  FormLabel,
+  List,
+  ListItemButton,
+  Radio,
+  RadioGroup,
+  Stack,
+  Step,
+  StepLabel,
+  Stepper,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 
-import type { AskFailure, AskResult, AskStatus, Passage, Round } from "./api";
+import type { AskFailure, AskResult, AskStatus, Passage, Round, Verdict } from "./api";
 
 type Props = {
   ask: (question: string, requestId: string, onStatus: (status: AskStatus) => void) => Promise<AskResult>;
+  judge: (roundId: number, verdict: Verdict) => Promise<Round>;
   cancel: (requestId: string) => Promise<unknown>;
   earlier: Round[];
   onShowPassage: (passage: Passage) => void;
@@ -21,7 +42,22 @@ const SLOW_AFTER_MS = 20_000;
 const STATUS: Record<AskStatus, string> = {
   finding: "Finding the passage…",
   checking: "Checking that the passage supports the answer…",
+  preparing: "Preparing the answer…",
 };
+const STEPS = ["Ask", "Judge", "Read and write", "Done"];
+const VERDICTS: { value: Verdict; label: string }[] = [
+  { value: "correct", label: "Correct" },
+  { value: "wrong", label: "Wrong" },
+  { value: "incomplete", label: "Incomplete" },
+  { value: "irrelevant", label: "Irrelevant: it does not answer my question" },
+];
+
+/** Where a round stands, as an index into STEPS. */
+function stepOf(round: Round) {
+  if (round.outcome) return 3;
+  return round.verdict ? 2 : 1;
+}
+const standing = (round: Round) => round.outcome ?? (round.verdict ? "to write" : "to judge");
 const count = (n: number) => n.toLocaleString("en-US");
 
 export function citationLabel(p: Passage) {
@@ -45,7 +81,7 @@ function failureMessage(failure: Failure) {
   }
 }
 
-export function RoundPanel({ ask, cancel, earlier, onShowPassage, onRound }: Props) {
+export function RoundPanel({ ask, judge, cancel, earlier, onShowPassage, onRound }: Props) {
   const [question, setQuestion] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "asking" });
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -99,10 +135,30 @@ export function RoundPanel({ ask, cancel, earlier, onShowPassage, onRound }: Pro
     setPhase({ kind: "asking" });
   }
 
+  async function confirm(round: Round, verdict: Verdict) {
+    const judged = await judge(round.id, verdict);
+    onRound(judged);
+    setPhase({ kind: "showing", round: judged });
+  }
+
+  const step = phase.kind === "showing" ? stepOf(phase.round) : 0;
   return (
     <Stack spacing={2}>
+      <Stepper activeStep={step} alternativeLabel>
+        {STEPS.map((label, index) => (
+          <Step key={label} aria-current={index === step ? "step" : undefined}>
+            <StepLabel>{label}</StepLabel>
+          </Step>
+        ))}
+      </Stepper>
       {phase.kind === "showing" ? (
-        <ShownRound round={phase.round} onShowPassage={onShowPassage} onNext={() => setPhase({ kind: "asking" })} />
+        <ShownRound
+          key={phase.round.id}
+          round={phase.round}
+          onShowPassage={onShowPassage}
+          onConfirm={(verdict) => confirm(phase.round, verdict)}
+          onNext={() => setPhase({ kind: "asking" })}
+        />
       ) : (
         <>
           <TextField
@@ -146,7 +202,12 @@ export function RoundPanel({ ask, cancel, earlier, onShowPassage, onRound }: Pro
             {earlier.map((round, index) => (
               <li key={round.id}>
                 <ListItemButton onClick={() => showRound(round)} disabled={working}>
-                  {index + 1}. {round.question}
+                  <Box sx={{ flex: 1 }}>
+                    {index + 1}. {round.question}
+                  </Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ ml: 1, whiteSpace: "nowrap" }}>
+                    {standing(round)}
+                  </Typography>
                 </ListItemButton>
               </li>
             ))}
@@ -157,8 +218,15 @@ export function RoundPanel({ ask, cancel, earlier, onShowPassage, onRound }: Pro
   );
 }
 
-function ShownRound(props: { round: Round; onShowPassage: (p: Passage) => void; onNext: () => void }) {
-  const { round } = props;
+type ShownProps = {
+  round: Round;
+  onShowPassage: (p: Passage) => void;
+  onConfirm: (verdict: Verdict) => Promise<void>;
+  onNext: () => void;
+};
+
+function ShownRound({ round, onShowPassage, onConfirm, onNext }: ShownProps) {
+  const toJudge = round.answer !== null && round.verdict === null;
   return (
     <Stack spacing={1.5}>
       <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
@@ -182,7 +250,7 @@ function ShownRound(props: { round: Round; onShowPassage: (p: Passage) => void; 
             <Button
               key={`${passage.document_id}-${passage.page}-${passage.line_from}`}
               size="small"
-              onClick={() => props.onShowPassage(passage)}
+              onClick={() => onShowPassage(passage)}
               sx={{ textTransform: "none", textAlign: "left" }}
             >
               {citationLabel(passage)}
@@ -190,9 +258,92 @@ function ShownRound(props: { round: Round; onShowPassage: (p: Passage) => void; 
           ))}
         </Stack>
       )}
+      {toJudge ? (
+        <Judge onConfirm={onConfirm} />
+      ) : (
+        <>
+          {round.verdict && <Typography variant="body2">Your verdict: {round.verdict}</Typography>}
+          {round.feedback && (
+            // the same calm colour whatever the verdict: the words carry the message
+            <Alert severity="info" icon={false} role="status">
+              {round.feedback}
+            </Alert>
+          )}
+          {round.verdict && !round.outcome && (
+            <Typography variant="caption" color="text.secondary">
+              Writing your answer here is not built yet. For now, read the passage and move on.
+            </Typography>
+          )}
+          <Box>
+            <Button variant="contained" onClick={onNext}>
+              Next question
+            </Button>
+          </Box>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+const typesText = (target: EventTarget | null) =>
+  target instanceof HTMLTextAreaElement ||
+  target instanceof HTMLSelectElement ||
+  (target instanceof HTMLInputElement && target.type !== "radio");
+
+/** Select, then Confirm: the feedback reveals whether the answer was planted, so no undo. */
+function Judge({ onConfirm }: { onConfirm: (verdict: Verdict) => Promise<void> }) {
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function confirm() {
+    if (!verdict || saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onConfirm(verdict); // on success this step is replaced by the feedback
+    } catch {
+      setFailed(true);
+      setSaving(false);
+    }
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey || typesText(event.target)) return;
+      const chosen = VERDICTS[Number(event.key) - 1];
+      if (chosen) setVerdict(chosen.value);
+      // Enter on a button or link already has a meaning
+      const acts = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
+      if (event.key === "Enter" && !acts) confirm();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <Stack spacing={1.5}>
+      <FormControl disabled={saving}>
+        <FormLabel id="verdict-label">Is this answer right? Check it against the passage.</FormLabel>
+        <RadioGroup
+          aria-labelledby="verdict-label"
+          value={verdict ?? ""}
+          onChange={(event) => setVerdict(event.target.value as Verdict)}
+        >
+          {VERDICTS.map(({ value, label }, index) => (
+            <FormControlLabel key={value} value={value} control={<Radio />} label={`${index + 1}. ${label}`} />
+          ))}
+        </RadioGroup>
+        <FormHelperText>Keys 1 to 4 choose, Enter confirms. A confirmed verdict is final.</FormHelperText>
+      </FormControl>
+      {failed && (
+        <Alert severity="error">
+          Your verdict was not saved, because CT_Harness could not reach its own service. Try again.
+        </Alert>
+      )}
       <Box>
-        <Button variant="contained" onClick={props.onNext}>
-          Next question
+        <Button variant="contained" onClick={confirm} disabled={!verdict || saving}>
+          Confirm
         </Button>
       </Box>
     </Stack>

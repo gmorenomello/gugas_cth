@@ -20,15 +20,20 @@ export type Passage = {
   line_to: number;
   text: string;
 };
-export type Outcome = "not covered" | "unreliable";
+export type Outcome = "confirmed" | "not covered" | "unreliable";
+export type Verdict = "correct" | "wrong" | "incomplete" | "irrelevant";
 export type Round = {
   id: number;
   question: string;
   answer: string | null;
   outcome: Outcome | null;
+  // The three below stay null until the student has judged the answer.
+  verdict: Verdict | null;
+  planted: boolean | null;
+  feedback: string | null;
   citation: Passage[];
 };
-export type AskStatus = "finding" | "checking";
+export type AskStatus = "finding" | "checking" | "preparing";
 export type AskFailure =
   | { error: "unreachable" | "unusable_reply" }
   | { error: "model_missing"; model: string }
@@ -49,6 +54,12 @@ export const api = {
     fetch(`/api/documents/${documentId}/lines?page=${page}`).then(json<Line[]>),
   fileUrl: (documentId: number) => `/api/documents/${documentId}/file`,
   listRounds: (sessionId: number) => fetch(`/api/sessions/${sessionId}/rounds`).then(json<Round[]>),
+  judge: (roundId: number, verdict: Verdict) =>
+    fetch(`/api/rounds/${roundId}/verdict`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verdict }),
+    }).then(json<Round>),
   cancelQuestion: (requestId: string) =>
     fetch(`/api/questions/${requestId}/cancel`, { method: "POST" }),
   /** Asks a question. Progress arrives through onStatus; the promise resolves with how it ended. */

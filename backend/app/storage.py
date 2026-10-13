@@ -61,6 +61,15 @@ MIGRATIONS = [
         PRIMARY KEY (round_id, position)
     ) WITHOUT ROWID;
     """,
+    """
+    ALTER TABLE round ADD COLUMN key_points TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE round ADD COLUMN plant_kind TEXT;
+    ALTER TABLE round ADD COLUMN fact_from TEXT;
+    ALTER TABLE round ADD COLUMN fact_to TEXT;
+    ALTER TABLE round ADD COLUMN plant_retries INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE round ADD COLUMN verdict TEXT;
+    ALTER TABLE round ADD COLUMN judged_at TEXT;
+    """,
 ]
 
 

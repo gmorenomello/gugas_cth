@@ -9,6 +9,7 @@ services:
     environment: # passed through only when set; the settings screen replaces these in sprint 5
       - CT_MODEL
       - CT_READING_LENGTH
+      - CT_SHARE_CORRECT
       - CT_FAKE_REPLIES
     volumes:
       - ct_harness_data:/data

@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import type { AskResult, AskStatus, Passage, Round } from "./api";
+import type { AskResult, AskStatus, Passage, Round, Verdict } from "./api";
 import { RoundPanel } from "./RoundPanel";
 
 const passage: Passage = {
@@ -18,14 +18,33 @@ const answered: Round = {
   question: "How long do cats sleep?",
   answer: "Sixteen hours.",
   outcome: null,
+  verdict: null,
+  planted: null,
+  feedback: null,
   citation: [passage, { ...passage, page: 9, paragraph: 2, line_from: 3, line_to: 3 }],
 };
 
+const confirmed: Round = {
+  ...answered,
+  verdict: "correct",
+  planted: false,
+  outcome: "confirmed",
+  feedback: "You were right: this answer is correct.",
+};
+const caught: Round = {
+  ...answered,
+  verdict: "wrong",
+  planted: true,
+  feedback: "Well caught: this answer was planted. Read the highlighted passage and write the correct answer in your own words.",
+};
+const currentStep = () => document.querySelector('[aria-current="step"]');
+
 type Ask = (question: string, requestId: string, onStatus: (s: AskStatus) => void) => Promise<AskResult>;
 
-function show(ask: Ask, earlier: Round[] = []) {
+function show(ask: Ask, earlier: Round[] = [], judge: (id: number, verdict: Verdict) => Promise<Round> = async () => confirmed) {
   const props = {
     ask: vi.fn(ask),
+    judge: vi.fn(judge),
     cancel: vi.fn(async () => undefined),
     onShowPassage: vi.fn(),
     onRound: vi.fn(),
@@ -79,11 +98,63 @@ test("choosing a citation shows that passage", async () => {
   expect(onShowPassage).toHaveBeenLastCalledWith(answered.citation[1]);
 });
 
-test("after an answer, the next question starts from an empty box", async () => {
-  const { user } = show(async () => ({ round: answered }));
+test("an answer must be judged: choose a verdict, then confirm it", async () => {
+  const { user, judge, onRound } = show(async () => ({ round: answered }));
+  expect(currentStep()).toHaveTextContent("Ask");
   await type(user, "Q{Control>}{Enter}{/Control}");
-  await user.click(await screen.findByRole("button", { name: "Next question" }));
+  const confirm = await screen.findByRole("button", { name: "Confirm" });
+  expect(currentStep()).toHaveTextContent("Judge");
+  expect(confirm).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Next question" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual([
+    "correct",
+    "wrong",
+    "incomplete",
+    "irrelevant",
+  ]);
+  await user.click(screen.getByRole("radio", { name: /Wrong/ }));
+  await user.click(screen.getByRole("radio", { name: /Correct/ })); // changing your mind is free until Confirm
+  expect(judge).not.toHaveBeenCalled();
+  await user.click(confirm);
+  expect(judge).toHaveBeenCalledWith(1, "correct");
+  expect(await screen.findByText("You were right: this answer is correct.")).toBeInTheDocument();
+  expect(onRound).toHaveBeenLastCalledWith(confirmed);
+  expect(currentStep()).toHaveTextContent("Done");
+  // the verdict is final once the feedback is shown
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Next question" }));
   expect(screen.getByRole("textbox", { name: "Your question" })).toHaveValue("");
+});
+
+test("keys 1 to 4 choose a verdict and Enter confirms it", async () => {
+  const { user, judge } = show(async () => ({ round: answered }), [], async () => caught);
+  await type(user, "Q{Control>}{Enter}{/Control}");
+  await screen.findByRole("button", { name: "Confirm" });
+  await user.keyboard("{Enter}"); // nothing chosen yet
+  expect(judge).not.toHaveBeenCalled();
+  await user.keyboard("3");
+  expect(screen.getByRole("radio", { name: /Incomplete/ })).toBeChecked();
+  await user.keyboard("2");
+  expect(screen.getByRole("radio", { name: /Wrong/ })).toBeChecked();
+  await user.keyboard("{Enter}");
+  expect(judge).toHaveBeenCalledWith(1, "wrong");
+  expect(await screen.findByText(/Well caught: this answer was planted/)).toBeInTheDocument();
+  expect(currentStep()).toHaveTextContent("Read and write");
+});
+
+test("a verdict that could not be saved says so and keeps the choice", async () => {
+  let calls = 0;
+  const { user } = show(async () => ({ round: answered }), [], async () => {
+    if (calls++ === 0) throw new Error("network");
+    return confirmed;
+  });
+  await type(user, "Q{Control>}{Enter}{/Control}");
+  await user.click(await screen.findByRole("radio", { name: /Correct/ }));
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/verdict was not saved.*try again/i);
+  expect(screen.getByRole("radio", { name: /Correct/ })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(await screen.findByText("You were right: this answer is correct.")).toBeInTheDocument();
 });
 
 test.each([
@@ -94,6 +165,9 @@ test.each([
   const { user } = show(async () => ({ round }));
   await type(user, "Q{Control>}{Enter}{/Control}");
   expect(await screen.findByText(message)).toBeInTheDocument();
+  // nothing to judge
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next question" })).toBeInTheDocument();
 });
 
 test.each<[AskResult, RegExp]>([
@@ -124,7 +198,7 @@ test("after 20 seconds it says this can take a while and offers Cancel, which ke
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const cancel = vi.fn(async () => undefined);
   const onRound = vi.fn();
-  render(<RoundPanel earlier={[]} ask={wait.ask} cancel={cancel} onShowPassage={vi.fn()} onRound={onRound} />);
+  render(<RoundPanel earlier={[]} ask={wait.ask} judge={vi.fn()} cancel={cancel} onShowPassage={vi.fn()} onRound={onRound} />);
   await type(user, "Slow one{Control>}{Enter}{/Control}");
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   act(() => vi.advanceTimersByTime(20_000));
@@ -138,9 +212,17 @@ test("after 20 seconds it says this can take a while and offers Cancel, which ke
   vi.useRealTimers();
 });
 
-test("earlier questions are listed and can be reopened", async () => {
-  const { user, onShowPassage } = show(async () => ({ round: answered }), [answered]);
-  await user.click(screen.getByRole("button", { name: /How long do cats sleep\?/ }));
+test("earlier questions are listed with where they stand, and can be reopened", async () => {
+  const notCovered: Round = { ...answered, id: 3, question: "Who won?", answer: null, citation: [], outcome: "not covered" };
+  const { user, onShowPassage } = show(async () => ({ round: answered }), [answered, { ...confirmed, id: 2 }, notCovered]);
+  const [waiting, done, uncovered] = screen.getAllByRole("button", { name: /^\d\./ });
+  expect(waiting).toHaveTextContent("to judge");
+  expect(done).toHaveTextContent("confirmed");
+  expect(uncovered).toHaveTextContent("not covered");
+  await user.click(waiting); // an unjudged round reopens at the Judge step
   expect(screen.getByText("Sixteen hours.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
   expect(onShowPassage).toHaveBeenCalledWith(passage);
+  await user.click(done); // a judged one shows its feedback
+  expect(screen.getByText("You were right: this answer is correct.")).toBeInTheDocument();
 });

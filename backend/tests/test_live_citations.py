@@ -54,19 +54,38 @@ def papers():
     }
 
 
-@pytest.mark.parametrize(("paper", "question", "expected"), QUESTIONS)
-def test_the_cited_lines_contain_the_answer(papers, paper, question, expected):
+def answered(lines, question, share_correct):
     provider = OllamaProvider(os.environ.get("OLLAMA_URL", "http://localhost:11434"))
-    lines = papers[paper]
-    steps = answer_question(provider, MODEL, READING_LENGTH, lines, question)
+    steps = answer_question(
+        provider, MODEL, READING_LENGTH, lines, question, share_correct=share_correct
+    )
     try:
         while True:
             next(steps)
     except StopIteration as finished:
-        result = finished.value
+        return finished.value
+
+
+@pytest.mark.parametrize(("paper", "question", "expected"), QUESTIONS)
+def test_the_cited_lines_contain_the_answer(papers, paper, question, expected):
+    lines = papers[paper]
+    result = answered(lines, question, share_correct=100)
     if expected is None:
         assert result.outcome == "not covered"
         return
     cited_text = " ".join(lines[number - 1].text for number in result.cited)
     assert result.outcome is None, f"{result.outcome}: {result.answer}"
     assert expected in cited_text, f"answered {result.answer!r}, cited {cited_text!r}"
+
+
+def test_most_answers_can_be_planted_and_planting_changes_the_fact_it_names(papers):
+    results = [
+        answered(papers["attention"], question, share_correct=0) for _, question, _ in QUESTIONS[:6]
+    ]
+    plants = [(result.answer, result.plant) for result in results if result.plant]
+    for answer, plant in plants:
+        print(f"{answer!r} -> {plant.answer!r} ({plant.fact_from} -> {plant.fact_to})")
+        assert plant.answer != answer and plant.fact_from != plant.fact_to
+    assert all(result.key_points for result in results if result.outcome is None)
+    # planting may fall back to the correct answer, but not usually
+    assert len(plants) >= 4, f"only {len(plants)} of 6 answers were planted"

@@ -10,8 +10,13 @@ cd "$(dirname "$0")"
 # The end-to-end test gets its own copy of the app and its own empty data volume,
 # so it never touches the sessions in the copy you actually use.
 export CT_HARNESS_PORT=8322 CT_HARNESS_URL=http://127.0.0.1:8322
-# No model in the test copy: every answer cites line 2, and every check passes.
-export CT_FAKE_REPLIES='[{"answer": "It continues on the second line.", "lines": [2]}, {"supported": true}]'
+# No model in the test copy. Every round runs the same five scripted calls: an answer citing
+# line 2, supported, one key point, a planted rewrite, and a check that finds it wrong.
+export CT_SHARE_CORRECT=0
+export CT_FAKE_REPLIES='[{"answer": "It continues on the second line.", "lines": [2]},
+  {"supported": true}, {"key_points": ["The text continues on the second line."]},
+  {"fact_changed_from": "second", "fact_changed_to": "third", "planted": "It continues on the third line."},
+  {"correct_and_complete": false}]'
 test_app() { docker compose -p ct_harness_test "$@"; }
 trap 'test_app down -v >/dev/null 2>&1' EXIT
 test_app up -d --build --quiet-pull

@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import groupby
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -10,13 +11,19 @@ from pydantic import BaseModel, field_validator
 
 from app.providers.base import ModelMissing, Provider, ProviderUnreachable, UnusableReply
 from app.rounds.pipeline import NumberedLine, TooLong, answer_question, tokens_needed
+from app.rounds.verdict import feedback, outcome_after
 from app.storage import Storage
 
 
-@dataclass(frozen=True)
-class ModelSettings:
+@dataclass
+class Settings:
     model: str
     reading_length: int
+    share_correct: int  # percentage of answers served correct; the rest are planted
+
+
+class Judgement(BaseModel):
+    verdict: Literal["correct", "wrong", "incomplete", "irrelevant"]
 
 
 class Question(BaseModel):
@@ -45,7 +52,7 @@ def session_lines(db, session_id: int) -> list:
     ).fetchall()
 
 
-def fit(db, session_id: int, settings: ModelSettings) -> dict:
+def fit(db, session_id: int, settings: Settings) -> dict:
     lines = [NumberedLine(n, row["text"]) for n, row in enumerate(session_lines(db, session_id), 1)]
     needed = tokens_needed(lines)
     return {
@@ -82,6 +89,10 @@ def passages(rows: list) -> list[dict]:
 
 
 def round_view(db, round_row) -> dict:
+    """What the student may see. Whether the answer was planted is told only with the verdict's
+    feedback, and the correct answer is not sent at all."""
+    verdict = round_row["verdict"]
+    planted = bool(round_row["planted"])
     citation = db.execute(
         "SELECT passage.*, document.name AS document_name FROM passage"
         " JOIN document ON document.id = passage.document_id"
@@ -94,11 +105,14 @@ def round_view(db, round_row) -> dict:
         "question": round_row["question"],
         "answer": round_row["served_answer"],
         "outcome": round_row["outcome"],
+        "verdict": verdict,
+        "planted": planted if verdict else None,
+        "feedback": feedback(planted, verdict) if verdict else None,
         "citation": [{field: passage[field] for field in fields} for passage in citation],
     }
 
 
-def rounds_router(storage: Storage, provider: Provider, settings: ModelSettings) -> APIRouter:
+def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> APIRouter:
     router = APIRouter(prefix="/api")
     cancelled: set[str] = set()
 
@@ -108,7 +122,12 @@ def rounds_router(storage: Storage, provider: Provider, settings: ModelSettings)
             rows = session_lines(db, session_id)
         lines = [NumberedLine(number, row["text"]) for number, row in enumerate(rows, 1)]
         steps = answer_question(
-            provider, settings.model, settings.reading_length, lines, question.question
+            provider,
+            settings.model,
+            settings.reading_length,
+            lines,
+            question.question,
+            share_correct=settings.share_correct,
         )
         try:
             while True:
@@ -136,18 +155,26 @@ def rounds_router(storage: Storage, provider: Provider, settings: ModelSettings)
             cancelled.discard(question.request_id)
             yield {"cancelled": True}
             return
-        usable = result.outcome is None
+        usable, plant = result.outcome is None, result.plant
         cited = passages([rows[number - 1] for number in result.cited]) if usable else []
         with storage.connect() as db:
             round_id = db.execute(
-                "INSERT INTO round (session_id, question, correct_answer, served_answer, outcome,"
+                "INSERT INTO round (session_id, question, correct_answer, served_answer, planted,"
+                " plant_kind, fact_from, fact_to, key_points, plant_retries, outcome,"
                 " model, reading_length, mode, answer_retries, support_retries, asked_at,"
-                " answered_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'full text', ?, ?, ?, ?)",
+                " answered_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'full text', ?, ?, ?, ?)",
                 (
                     session_id,
                     question.question,
                     result.answer if usable else None,
-                    result.answer if usable else None,
+                    (plant.answer if plant else result.answer) if usable else None,
+                    plant is not None,
+                    "error" if plant else None,  # omission plants are not produced yet
+                    plant.fact_from if plant else None,
+                    plant.fact_to if plant else None,
+                    json.dumps(list(result.key_points)),
+                    result.plant_retries,
                     result.outcome,
                     settings.model,
                     settings.reading_length,
@@ -179,6 +206,27 @@ def rounds_router(storage: Storage, provider: Provider, settings: ModelSettings)
     @router.post("/questions/{request_id}/cancel", status_code=204)
     def cancel(request_id: str):
         cancelled.add(request_id)
+
+    @router.post("/rounds/{round_id}/verdict")
+    def judge(round_id: int, judgement: Judgement):
+        with storage.connect() as db:
+            row = db.execute("SELECT planted FROM round WHERE id = ?", (round_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "No such round")
+            judged = db.execute(
+                "UPDATE round SET verdict = ?, judged_at = ?, outcome = ? WHERE id = ?"
+                " AND verdict IS NULL AND served_answer IS NOT NULL",
+                (
+                    judgement.verdict,
+                    now(),
+                    outcome_after(bool(row["planted"]), judgement.verdict),
+                    round_id,
+                ),
+            ).rowcount
+            if not judged:
+                raise HTTPException(409, "This round has no answer to judge, or is already judged")
+            stored = db.execute("SELECT * FROM round WHERE id = ?", (round_id,)).fetchone()
+            return round_view(db, stored)
 
     @router.get("/sessions/{session_id}/rounds")
     def list_rounds(session_id: int):

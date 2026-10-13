@@ -80,7 +80,8 @@ For each question:
 Rules for a planted answer:
 
 - Plausible, and wrong on a point the cited passage itself settles, so reading the passage is always enough to catch it.
-- Wrong by error (a changed fact) or by omission (a needed part left out). Only error plants have been produced reliably so far.
+- Wrong by error (a changed fact) or by omission (a needed part left out). Only error plants have been produced reliably so far, and only error plants are built (sprint 3); every plant is recorded with the kind "error".
+- The round sent to the browser does not say whether it is planted, and never contains the correct answer, until the verdict is confirmed. The status line has no planting step.
 
 Accepted consequence: the served share of correct answers drifts above the setting whenever planting falls back.
 
@@ -255,6 +256,7 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 - **Extraction** was inspected on one page each of two academic papers. Multi-column reading order, tables and unusual layouts are unchecked. If pdfminer.six proves too weak, PyMuPDF is the alternative and requires releasing the app under AGPL.
 - **The prototype sample was small:** twelve simple factual questions, one run each.
 - **Speed:** answers took 35 to 52 seconds in the prototype, probably from model reloads; a planted round makes up to five calls before the answer shows.
+- **Waiting time can hint at a plant.** A planted answer takes two to four more calls than a correct one, and nothing hides the difference (noted in sprint 3).
 - **Install on Windows** can need administrator rights, WSL 2, virtualization and a restart; Windows Home support and macOS blocking of an unsigned launcher are unverified.
 - **Docker Desktop licence:** free for an individual student; coordinated use by a department may need a paid subscription.
 - **No accessibility check** has been done on the screen design.
