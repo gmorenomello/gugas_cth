@@ -8,6 +8,8 @@ const connection = (over: Partial<Connection>): Connection => ({
   version: "0.40.2",
   supported: true,
   minimum_version: "0.40.2",
+  model: "gemma4:latest",
+  model_installed: true,
   ...over,
 });
 

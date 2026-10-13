@@ -178,15 +178,16 @@ test.each([
 test.each<[AskResult, RegExp]>([
   [{ error: "unreachable" }, /lost its connection to Ollama.*Check that Ollama is running/],
   [{ error: "unusable_reply" }, /unusable reply.*choose a stronger model/],
-  [{ error: "model_missing", model: "gemma4" }, /gemma4 is not installed.*ollama pull gemma4/],
+  [{ error: "model_missing", model: "gemma4" }, /gemma4 is not installed.*Open Settings.*session stays/],
   [{ error: "too_long", needed: 27000, reading_length: 8192 }, /about 27,000 tokens.*reading length is 8,192/],
-])("a failure says what happened and what to do, and keeps the question", async (failure, message) => {
+  [{ error: "cannot_save" }, /could not save to its disk.*Free some disk space/],
+])("a failure says what happened and what to do, keeps the question, and offers a retry", async (failure, message) => {
   const results: AskResult[] = [failure, { round: answered }];
   const { user, ask } = show(async () => results.shift()!);
   await type(user, "How long?{Control>}{Enter}{/Control}");
   expect(await screen.findByRole("alert")).toHaveTextContent(message);
   expect(screen.getByRole("textbox", { name: "Your question" })).toHaveValue("How long?");
-  await user.click(screen.getByRole("button", { name: "Ask" }));
+  await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Sixteen hours.")).toBeInTheDocument();
   expect(ask).toHaveBeenCalledTimes(2);
 });
@@ -230,4 +231,20 @@ test("earlier questions are listed with where they stand, and can be reopened", 
   expect(onShowPassage).toHaveBeenCalledWith(passage);
   await user.click(done); // a judged one shows its feedback
   expect(screen.getByText("You were right: this answer is correct.")).toBeInTheDocument();
+});
+
+test("a closed session is a read-only replay: no question box, every round with how it ended", async () => {
+  const abandoned: Round = { ...answered, id: 4, question: "Left open?", outcome: "abandoned", planted: true, correct_answer: "Sixteen hours.", key_points: [{ text: "A cat sleeps sixteen hours.", label: null }] };
+  const props = { ask: vi.fn(), judge: vi.fn(), tryParaphrase: vi.fn(), endRound: vi.fn(), cancel: vi.fn(), onShowPassage: vi.fn(), onRound: vi.fn() };
+  render(<RoundPanel readOnly earlier={[confirmed, abandoned]} {...props} />);
+  const user = userEvent.setup();
+  expect(screen.queryByRole("textbox", { name: "Your question" })).not.toBeInTheDocument();
+  expect(screen.getByText(/Choose a question/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /Left open\?/ }));
+  expect(screen.getByText(/not finished when the session was closed.*was planted/)).toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument(); // nothing can be judged any more
+  expect(screen.getByText("The correct answer")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Next question" })).not.toBeInTheDocument();
+  expect(props.onShowPassage).toHaveBeenCalledWith(passage);
 });

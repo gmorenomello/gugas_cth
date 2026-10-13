@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { startSession } from "./start";
+
 // Student goal, sprint 4: I write the answer in my own words and get feedback that helps me fix
 // it, without ever being stuck. The scripted model rejects the first try and accepts the second.
 test("write the answer in my own words: rejected once, then accepted", async ({ page }) => {
-  await page.goto("/");
-  await page.getByLabel("Choose PDFs").setInputFiles(["e2e/fixtures/notes.pdf"]);
+  await startSession(page, ["e2e/fixtures/notes.pdf"]);
   const question = page.getByRole("textbox", { name: "Your question" });
   await question.fill("Where does the text go?");
   await question.press("Control+Enter");

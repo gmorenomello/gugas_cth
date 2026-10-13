@@ -2,12 +2,23 @@ import json
 
 import httpx
 
-from app.providers.base import ModelMissing, PromptTooLong, ProviderUnreachable, UnusableReply
+from app.providers.base import (
+    DownloadFailed,
+    ModelMissing,
+    PromptTooLong,
+    ProviderUnreachable,
+    UnusableReply,
+)
 
 
 class OllamaProvider:
-    def __init__(self, url: str, timeout: float = 600):
-        self._client = httpx.Client(base_url=url, timeout=timeout)
+    def __init__(self, url: str, api_key: str = "", timeout: float = 600):
+        self._timeout = timeout
+        self.configure(url, api_key)
+
+    def configure(self, address: str, api_key: str) -> None:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._client = httpx.Client(base_url=address, timeout=self._timeout, headers=headers)
 
     def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
         try:
@@ -15,8 +26,39 @@ class OllamaProvider:
         except httpx.HTTPError as error:
             raise ProviderUnreachable(str(error)) from error
 
+    def _read(self, path: str) -> dict:
+        response = self._request("GET", path)
+        try:
+            response.raise_for_status()
+            return response.json()
+        except (httpx.HTTPError, ValueError) as error:  # something answers there, but not Ollama
+            raise ProviderUnreachable(f"{path}: {response.text[:200]}") from error
+
     def version(self) -> str:
-        return self._request("GET", "/api/version").json()["version"]
+        return self._read("/api/version").get("version", "")
+
+    def models(self) -> list[dict]:
+        return [
+            {
+                "name": model["name"],
+                "size": model.get("size"),
+                "parameter_size": (model.get("details") or {}).get("parameter_size"),
+                "context_length": (model.get("details") or {}).get("context_length"),
+            }
+            for model in self._read("/api/tags").get("models", [])
+        ]
+
+    def pull(self, model: str):
+        try:
+            with self._client.stream("POST", "/api/pull", json={"model": model}) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    event = json.loads(line) if line else {}
+                    if "error" in event:  # Ollama reports a failed download inside an HTTP 200
+                        raise DownloadFailed(event["error"])
+                    yield event
+        except (httpx.HTTPError, ValueError) as error:
+            raise DownloadFailed(str(error)) from error
 
     def chat_json(self, model, messages, schema, reading_length) -> dict:
         body = {

@@ -62,3 +62,31 @@ def test_the_scripted_provider_answers_by_the_shape_asked_for():
         {"a": 2},
         {"a": 1},
     ]
+
+
+@pytest.mark.live
+def test_ollama_lists_its_installed_models_with_their_size():
+    provider = OllamaProvider(os.environ.get("OLLAMA_URL", "http://localhost:11434"))
+    chosen = next(model for model in provider.models() if model["name"] == LIVE_MODEL)
+    assert chosen["size"] > 1_000_000 and chosen["context_length"] >= 2048
+    assert chosen["parameter_size"].endswith("B")
+
+
+@pytest.mark.live
+def test_ollama_says_when_a_download_fails():
+    from app.providers.base import DownloadFailed
+
+    provider = OllamaProvider(os.environ.get("OLLAMA_URL", "http://localhost:11434"))
+    with pytest.raises(DownloadFailed):
+        list(provider.pull("ct-harness-no-such-model"))
+
+
+def test_something_that_is_not_ollama_counts_as_unreachable():
+    import http.server
+    import threading
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    with pytest.raises(ProviderUnreachable):
+        OllamaProvider(f"http://127.0.0.1:{server.server_port}").version()
+    server.server_close()

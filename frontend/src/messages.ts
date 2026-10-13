@@ -27,9 +27,11 @@ export function failureMessage(failure: Failure) {
     case "unusable_reply":
       return "The model gave an unusable reply. Try again, or choose a stronger model.";
     case "model_missing":
-      return `The model ${failure.model} is not installed in Ollama. Install it with “ollama pull ${failure.model}”, then try again.`;
+      return `The model ${failure.model} is not installed in Ollama. Open Settings, choose or download another model, then try again. Your session stays as it is.`;
     case "too_long":
-      return `These documents need about ${count(failure.needed)} tokens, but the reading length is ${count(failure.reading_length)}. Raise the reading length or use shorter documents. Searching long documents is not built yet.`;
+      return `These documents need about ${count(failure.needed)} tokens, but the reading length is ${count(failure.reading_length)}. Raise the reading length in Settings, or use shorter documents. Searching long documents is not built yet.`;
+    case "cannot_save":
+      return "CT_Harness could not save to its disk, so nothing was recorded. Free some disk space, restart CT_Harness, then try again.";
     case "service":
       return "CT_Harness cannot reach its own service. Restart CT_Harness, then try again.";
   }

@@ -13,7 +13,9 @@ from pathlib import Path
 from app.providers.base import PromptTooLong, Provider, UnusableReply
 
 PROMPTS = Path(__file__).parent.parent / "prompts"
-ANSWER_PROMPT = (PROMPTS / "answer.md").read_text()
+# The answer prompt has a fixed part and the student's part, which starts at this default.
+ANSWER_PROMPT_FIXED = (PROMPTS / "answer_fixed.md").read_text().strip()
+ANSWER_PROMPT_DEFAULT = (PROMPTS / "answer.md").read_text().strip()
 SUPPORT_PROMPT = (PROMPTS / "support.md").read_text()
 KEY_POINTS_PROMPT = (PROMPTS / "key_points.md").read_text()
 PLANT_PROMPT = (PROMPTS / "plant.md").read_text()
@@ -108,13 +110,16 @@ def answer_question(
     question: str,
     *,
     share_correct: int,
+    answer_prompt: str = "",
     draw: Callable[[], float] = random.random,
 ) -> Generator[str, None, Answered]:
     """Yields "finding", "checking" and "preparing" as each step starts; returns the result.
 
     share_correct is the percentage of answers served correct. Planting has no status of its
-    own, so the status line cannot give a planted answer away.
+    own, so the status line cannot give a planted answer away. answer_prompt is the student's
+    own wording instructions; it reaches the answer call and no other.
     """
+    answer_instructions = f"{ANSWER_PROMPT_FIXED}\n{answer_prompt or ANSWER_PROMPT_DEFAULT}"
     needed = tokens_needed(lines)
     if needed > reading_length:
         raise TooLong(needed, reading_length)
@@ -151,7 +156,7 @@ def answer_question(
         try:
             (answer, cited), retries = retried(
                 lambda asked=asked: _valid_answer(
-                    call(ANSWER_PROMPT, asked, ANSWER_SCHEMA), text_of
+                    call(answer_instructions, asked, ANSWER_SCHEMA), text_of
                 )
             )
         except PromptTooLong as error:

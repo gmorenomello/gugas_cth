@@ -34,6 +34,8 @@ type Props = {
   earlier: Round[];
   onShowPassage: (passage: Passage) => void;
   onRound: (round: Round) => void;
+  /** A closed session: every round can be read, nothing can be asked or changed. */
+  readOnly?: boolean;
 };
 
 type Phase =
@@ -67,7 +69,7 @@ export function citationLabel(p: Passage) {
   return `${p.document_name}, p. ${p.page}, para ${p.paragraph}, ${lines}`;
 }
 
-export function RoundPanel({ ask, judge, tryParaphrase, endRound, cancel, earlier, onShowPassage, onRound }: Props) {
+export function RoundPanel({ ask, judge, tryParaphrase, endRound, cancel, earlier, onShowPassage, onRound, readOnly = false }: Props) {
   const [question, setQuestion] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "asking" });
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -149,8 +151,14 @@ export function RoundPanel({ ask, judge, tryParaphrase, endRound, cancel, earlie
             return null;
           }}
           onEnd={async (outcome) => update(await endRound(phase.round.id, outcome))}
-          onNext={() => setPhase({ kind: "asking" })}
+          onNext={readOnly ? null : () => setPhase({ kind: "asking" })}
         />
+      ) : readOnly ? (
+        <Typography>
+          {earlier.length > 0
+            ? "Choose a question below to see how it went."
+            : "No questions were asked in this session."}
+        </Typography>
       ) : (
         <>
           <TextField
@@ -165,7 +173,18 @@ export function RoundPanel({ ask, judge, tryParaphrase, endRound, cancel, earlie
             }}
             helperText="Ctrl or Cmd + Enter to ask"
           />
-          {failure && <Alert severity="error">{failureMessage(failure)}</Alert>}
+          {failure && (
+            <Alert
+              severity="error"
+              action={
+                <Button color="inherit" size="small" onClick={submit}>
+                  Try again
+                </Button>
+              }
+            >
+              {failureMessage(failure)}
+            </Alert>
+          )}
           <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
             <Button variant="contained" onClick={submit} disabled={working || !question.trim()}>
               Ask
@@ -188,7 +207,7 @@ export function RoundPanel({ ask, judge, tryParaphrase, endRound, cancel, earlie
         <Box>
           <Divider sx={{ mb: 1 }} />
           <Typography variant="subtitle2" component="h3">
-            Earlier questions
+            {readOnly ? "Questions" : "Earlier questions"}
           </Typography>
           <List dense disablePadding>
             {earlier.map((round, index) => (
@@ -216,11 +235,11 @@ type ShownProps = {
   onConfirm: (verdict: Verdict) => Promise<void>;
   onTry: (text: string) => Promise<Failure | null>;
   onEnd: (outcome: "skipped" | "disputed") => Promise<void>;
-  onNext: () => void;
+  onNext: (() => void) | null;
 };
 
 function ShownRound({ round, onShowPassage, onConfirm, onTry, onEnd, onNext }: ShownProps) {
-  const toJudge = round.answer !== null && round.verdict === null;
+  const toJudge = round.answer !== null && round.verdict === null && round.outcome === null;
   return (
     <Stack spacing={1.5}>
       <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600 }}>
@@ -267,12 +286,20 @@ function ShownRound({ round, onShowPassage, onConfirm, onTry, onEnd, onNext }: S
             <Write round={round} onTry={onTry} onEnd={onEnd} />
           ) : (
             <>
+              {round.outcome === "abandoned" && (
+                <Alert severity="info">
+                  This round was not finished when the session was closed. The answer above was{" "}
+                  {round.planted ? "planted" : "correct"}.
+                </Alert>
+              )}
               <AnswerRevealed round={round} />
-              <Box>
-                <Button variant="contained" onClick={onNext}>
-                  Next question
-                </Button>
-              </Box>
+              {onNext && (
+                <Box>
+                  <Button variant="contained" onClick={onNext}>
+                    Next question
+                  </Button>
+                </Box>
+              )}
             </>
           )}
         </>

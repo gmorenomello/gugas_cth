@@ -1,38 +1,27 @@
-import { Alert, Box, Button, List, ListItemButton, ListItemText, Stack, Typography } from "@mui/material";
+import { Box, Button, Chip, List, ListItemButton, ListItemText, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 
-import type { Api, Refused, SessionSummary } from "./api";
-import { refusalMessage } from "./messages";
+import type { Api, SessionSummary } from "./api";
+import { NewSession } from "./NewSession";
 
-type Props = Pick<Api, "listSessions" | "startSession"> & {
-  onOpen: (sessionId: number, refused?: Refused[]) => void;
+type Props = Pick<Api, "listSessions" | "startSession" | "getSettings"> & {
+  onOpen: (sessionId: number) => void;
 };
 
-type Problem = { kind: "refused"; refused: Refused[] } | { kind: "failed" } | null;
+const rounds = (n: number) => (n === 1 ? "1 round" : `${n} rounds`);
 
-export function Home({ listSessions, startSession, onOpen }: Props) {
+export function Home({ listSessions, startSession, getSettings, onOpen }: Props) {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem>(null);
+  const [starting, setStarting] = useState(false);
+  const [defaultShare, setDefaultShare] = useState(60);
 
   useEffect(() => {
     listSessions().then(setSessions, () => setSessions([]));
-  }, [listSessions]);
-
-  async function upload(files: File[]) {
-    if (files.length === 0) return;
-    setBusy(true);
-    setProblem(null);
-    try {
-      const { session, refused } = await startSession(files);
-      if (session) onOpen(session.id, refused);
-      else setProblem({ kind: "refused", refused });
-    } catch {
-      setProblem({ kind: "failed" });
-    } finally {
-      setBusy(false);
-    }
-  }
+    getSettings().then(
+      (settings) => setDefaultShare(settings.share_correct),
+      () => {},
+    );
+  }, [listSessions, getSettings]);
 
   return (
     <Stack spacing={3}>
@@ -40,33 +29,19 @@ export function Home({ listSessions, startSession, onOpen }: Props) {
         <Typography variant="h5" component="h2" gutterBottom>
           New session
         </Typography>
-        <Button variant="contained" component="label" role={undefined} loading={busy}>
-          Choose PDFs
-          <input
-            type="file"
-            accept="application/pdf"
-            multiple
-            style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
-            onChange={(event) => {
-              upload(Array.from(event.target.files ?? []));
-              event.target.value = "";
-            }}
+        {starting ? (
+          <NewSession
+            startSession={startSession}
+            defaultShare={defaultShare}
+            onOpen={onOpen}
+            onCancel={() => setStarting(false)}
           />
-        </Button>
-        {busy && (
-          <Typography role="status" sx={{ mt: 1 }}>
-            Reading your documents…
-          </Typography>
+        ) : (
+          <Button variant="contained" onClick={() => setStarting(true)}>
+            New session
+          </Button>
         )}
       </Box>
-
-      {problem && (
-        <Alert severity="error">
-          {problem.kind === "failed"
-            ? "The upload did not go through. Check that CT_Harness is still running, then try again."
-            : problem.refused.map((refused) => <div key={refused.name}>{refusalMessage(refused)}</div>)}
-        </Alert>
-      )}
 
       <Box>
         <Typography variant="h5" component="h2" gutterBottom>
@@ -74,8 +49,9 @@ export function Home({ listSessions, startSession, onOpen }: Props) {
         </Typography>
         {sessions?.length === 0 && (
           <Typography color="text.secondary">
-            Upload the PDFs you are studying to start your first session. You will be able to read
-            them here and ask questions about them.
+            Upload the PDFs you are studying and ask questions about them. Every answer points to the passage it
+            comes from, but some of the answers are wrong on purpose: your task is to check each one against the
+            passage, and then to write the right answer in your own words.
           </Typography>
         )}
         {sessions && sessions.length > 0 && (
@@ -83,7 +59,11 @@ export function Home({ listSessions, startSession, onOpen }: Props) {
             {sessions.map((session) => (
               <li key={session.id}>
                 <ListItemButton onClick={() => onOpen(session.id)}>
-                  <ListItemText primary={session.name} secondary={session.created_at.slice(0, 10)} />
+                  <ListItemText
+                    primary={session.name}
+                    secondary={`${session.documents.join(", ")} · ${session.created_at.slice(0, 10)} · ${rounds(session.rounds)}`}
+                  />
+                  <Chip size="small" label={session.closed ? "Closed" : "Open"} variant={session.closed ? "outlined" : "filled"} />
                 </ListItemButton>
               </li>
             ))}

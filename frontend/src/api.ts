@@ -10,6 +10,7 @@ export type Session = {
   tokens_needed: number;
   reading_length: number;
   fits: boolean;
+  closed: boolean;
 };
 export type Passage = {
   document_id: number;
@@ -50,16 +51,80 @@ export type Round = {
 };
 export type AskStatus = "finding" | "checking" | "preparing";
 export type AskFailure =
-  | { error: "unreachable" | "unusable_reply" }
+  | { error: "unreachable" | "unusable_reply" | "cannot_save" }
   | { error: "model_missing"; model: string }
   | { error: "too_long"; needed: number; reading_length: number };
 export type AskResult = { round: Round } | AskFailure | { cancelled: true };
-export type SessionSummary = { id: number; name: string; created_at: string };
+export type SessionSummary = {
+  id: number;
+  name: string;
+  created_at: string;
+  documents: string[];
+  rounds: number;
+  closed: boolean;
+};
 export type Started = { session: Session | null; refused: Refused[] };
+/** One document's state while a new session is prepared. */
+export type Preparing = { document: string; status: "reading" | "ready" | "refused"; reason?: RefusalReason };
+export type NewSession = { name: string; shareCorrect: number | null };
+export type Connection = {
+  reachable: boolean;
+  version: string | null;
+  supported: boolean;
+  minimum_version: string;
+  model: string;
+  model_installed: boolean;
+};
+export type Settings = {
+  model: string;
+  reading_length: number;
+  share_correct: number;
+  own_words_threshold: number;
+  answer_prompt: string;
+  address: string;
+  api_key: string;
+  // the rest describes the settings and is not sent back
+  answer_prompt_default: string;
+  answer_prompt_fixed: string;
+  prompt_limit: number;
+  off_machine: boolean;
+};
+export type SettingsChanges = Partial<
+  Pick<Settings, "model" | "reading_length" | "share_correct" | "own_words_threshold" | "answer_prompt" | "address" | "api_key">
+>;
+export type InstalledModel = { name: string; size?: number; context_length?: number; small: boolean };
+export type ShippedModel = { name: string; label: string; size: string; note: string };
+export type Models = { installed: InstalledModel[]; shipped: ShippedModel[] };
+export type Download = { status: string; percent: number | null };
+
+/** Thrown when the service could not write to its disk (HTTP 507). */
+export class CannotSave extends Error {}
 
 async function json<T>(response: Response): Promise<T> {
+  if (response.status === 507) throw new CannotSave();
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
+}
+
+const sendJson = (method: string, body: unknown) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Reads a reply that is one JSON object per line, handing each to onEvent as it arrives. */
+async function eachLine(response: Response, onEvent: (event: Record<string, unknown>) => void) {
+  if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let unread = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    unread += value ?? "";
+    const lines = unread.split("\n");
+    unread = lines.pop() ?? "";
+    lines.filter(Boolean).forEach((line) => onEvent(JSON.parse(line)));
+    if (done) break;
+  }
 }
 
 export const api = {
@@ -70,27 +135,15 @@ export const api = {
   fileUrl: (documentId: number) => `/api/documents/${documentId}/file`,
   listRounds: (sessionId: number) => fetch(`/api/sessions/${sessionId}/rounds`).then(json<Round[]>),
   judge: (roundId: number, verdict: Verdict) =>
-    fetch(`/api/rounds/${roundId}/verdict`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ verdict }),
-    }).then(json<Round>),
+    fetch(`/api/rounds/${roundId}/verdict`, sendJson("POST", { verdict })).then(json<Round>),
   /** One try at the paraphrase. A failed model call comes back as a failure and uses up no try. */
   async tryParaphrase(roundId: number, text: string): Promise<Round | AskFailure> {
-    const response = await fetch(`/api/rounds/${roundId}/tries`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-    });
-    if (response.status === 502) return (await response.json()).detail;
+    const response = await fetch(`/api/rounds/${roundId}/tries`, sendJson("POST", { text }));
+    if (response.status === 502 || response.status === 507) return (await response.json()).detail;
     return json<Round>(response);
   },
   endRound: (roundId: number, outcome: "skipped" | "disputed") =>
-    fetch(`/api/rounds/${roundId}/outcome`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ outcome }),
-    }).then(json<Round>),
+    fetch(`/api/rounds/${roundId}/outcome`, sendJson("POST", { outcome })).then(json<Round>),
   cancelQuestion: (requestId: string) =>
     fetch(`/api/questions/${requestId}/cancel`, { method: "POST" }),
   /** Asks a question. Progress arrives through onStatus; the promise resolves with how it ended. */
@@ -100,37 +153,60 @@ export const api = {
     requestId: string,
     onStatus: (status: AskStatus) => void,
   ): Promise<AskResult> {
-    const response = await fetch(`/api/sessions/${sessionId}/questions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, request_id: requestId }),
-    });
-    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let unread = "";
+    const response = await fetch(
+      `/api/sessions/${sessionId}/questions`,
+      sendJson("POST", { question, request_id: requestId }),
+    );
     let result: AskResult | undefined;
-    for (;;) {
-      const { value, done } = await reader.read();
-      unread += value ?? "";
-      const lines = unread.split("\n");
-      unread = lines.pop() ?? "";
-      for (const line of lines.filter(Boolean)) {
-        const event = JSON.parse(line);
-        if ("status" in event) onStatus(event.status);
-        else result = event;
-      }
-      if (done) break;
-    }
+    await eachLine(response, (event) => {
+      if ("status" in event) onStatus(event.status as AskStatus);
+      else result = event as AskResult;
+    });
     if (!result) throw new Error("the answer stream ended early");
     return result;
   },
-  async startSession(files: File[]): Promise<Started> {
+  /** Starts a session. Each document's progress arrives through onProgress. */
+  async startSession(
+    files: File[],
+    { name, shareCorrect }: NewSession,
+    onProgress: (preparing: Preparing) => void,
+  ): Promise<Started> {
     const form = new FormData();
     files.forEach((file) => form.append("files", file));
-    const response = await fetch("/api/sessions", { method: "POST", body: form });
-    if (response.status === 422) return { session: null, refused: (await response.json()).refused };
-    const { refused, ...session } = await json<Session & { refused: Refused[] }>(response);
-    return { session, refused };
+    form.append("name", name);
+    if (shareCorrect !== null) form.append("share_correct", String(shareCorrect));
+    let result: Started | undefined;
+    await eachLine(await fetch("/api/sessions", { method: "POST", body: form }), (event) => {
+      if ("document" in event) onProgress(event as Preparing);
+      else if (event.error === "cannot_save") throw new CannotSave();
+      else result = event as Started;
+    });
+    if (!result) throw new Error("the upload ended early");
+    return result;
+  },
+  closeSession: (id: number) => fetch(`/api/sessions/${id}/close`, { method: "POST" }).then(json<Session>),
+  async deleteSession(id: number) {
+    const response = await fetch(`/api/sessions/${id}`, { method: "DELETE" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  },
+  getConnection: () => fetch("/api/connection").then(json<Connection>),
+  getSettings: () => fetch("/api/settings").then(json<Settings>),
+  saveSettings: (changes: SettingsChanges) => fetch("/api/settings", sendJson("PUT", changes)).then(json<Settings>),
+  resetSettings: () => fetch("/api/settings/reset", { method: "POST" }).then(json<Settings>),
+  getModels: () => fetch("/api/models").then(json<Models>),
+  /** Downloads a model into Ollama. Resolves true when it is installed, false when it failed. */
+  async downloadModel(name: string, onProgress: (download: Download) => void): Promise<boolean> {
+    let installed = false;
+    await eachLine(await fetch("/api/models/pull", sendJson("POST", { name })), (event) => {
+      if ("status" in event) onProgress(event as Download);
+      installed = event.done === true;
+    });
+    return installed;
+  },
+  async getLog() {
+    const response = await fetch("/api/log");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
   },
 };
 export type Api = typeof api;

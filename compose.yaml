@@ -6,7 +6,7 @@ services:
       - "127.0.0.1:${CT_HARNESS_PORT:-8321}:8000" # reachable from this machine only
     extra_hosts:
       - "host.docker.internal:host-gateway" # needed on Linux; harmless elsewhere
-    environment: # passed through only when set; the settings screen replaces these in sprint 5
+    environment: # passed through only when set; they move the defaults, and Settings wins over them
       - CT_MODEL
       - CT_READING_LENGTH
       - CT_SHARE_CORRECT

@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Append only. A student's existing data is upgraded by running the ones it has not seen.
@@ -83,7 +84,19 @@ MIGRATIONS = [
     ) WITHOUT ROWID;
     ALTER TABLE round ADD COLUMN ended_at TEXT;
     """,
+    """
+    ALTER TABLE session ADD COLUMN closed_at TEXT;
+    ALTER TABLE session ADD COLUMN share_correct INTEGER NOT NULL DEFAULT 60;
+    ALTER TABLE session ADD COLUMN own_words_threshold INTEGER NOT NULL DEFAULT 50;
+    ALTER TABLE session ADD COLUMN answer_prompt TEXT NOT NULL DEFAULT '';
+    ALTER TABLE session ADD COLUMN app_version TEXT NOT NULL DEFAULT '';
+    CREATE TABLE setting (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+    """,
 ]
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class Storage:
@@ -91,6 +104,7 @@ class Storage:
         self.files = data_dir / "documents"
         self.files.mkdir(parents=True, exist_ok=True)
         self._database = data_dir / "ct_harness.sqlite"
+        self._log = data_dir / "ct_harness.log"
         with self.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             for number, migration in enumerate(MIGRATIONS[version:], version + 1):
@@ -110,3 +124,17 @@ class Storage:
 
     def file_of(self, document_id: int) -> Path:
         return self.files / f"{document_id}.pdf"
+
+    def log(self, message: str) -> None:
+        """Technical failures go here, never into a session's record (spec section 13)."""
+        try:
+            with self._log.open("a") as log:
+                log.write(f"{now()} {message}\n")
+        except OSError:
+            pass  # a full disk must not turn a reported failure into a crash
+
+    def read_log(self, lines: int = 200) -> str:
+        # ponytail: reads the whole file; rotate it if a log ever grows past a few megabytes
+        if not self._log.is_file():
+            return ""
+        return "\n".join(self._log.read_text().splitlines()[-lines:])

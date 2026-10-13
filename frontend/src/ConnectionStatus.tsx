@@ -1,22 +1,14 @@
 import { Alert, AlertTitle, Button, CircularProgress, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 
-export type Connection = {
-  reachable: boolean;
-  version: string | null;
-  supported: boolean;
-  minimum_version: string;
-};
+import { api, type Connection } from "./api";
+import { Fold } from "./ui";
+
+export type { Connection };
 
 type State = { kind: "checking" } | { kind: "answered"; connection: Connection } | { kind: "failed" };
 
-const fetchConnection = async (): Promise<Connection> => {
-  const response = await fetch("/api/connection");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-};
-
-export function ConnectionStatus({ load = fetchConnection }: { load?: () => Promise<Connection> }) {
+export function ConnectionStatus({ load = api.getConnection }: { load?: () => Promise<Connection> }) {
   const [state, setState] = useState<State>({ kind: "checking" });
 
   const check = useCallback(
@@ -66,7 +58,13 @@ export function ConnectionStatus({ load = fetchConnection }: { load?: () => Prom
     return (
       <Alert severity="error" action={retry}>
         <AlertTitle>CT_Harness cannot reach Ollama</AlertTitle>
-        Start Ollama on this computer, then try again.
+        Start Ollama on this computer, then try again. If Ollama runs on another computer, set its address in
+        Settings.
+        <Fold summary="Details">
+          On Windows and macOS, open the Ollama app and wait for its icon to appear. On Linux, Ollama must also
+          accept connections from Docker: set OLLAMA_HOST=0.0.0.0 for the Ollama service and restart it. That makes
+          Ollama reachable from your local network too.
+        </Fold>
       </Alert>
     );
   }

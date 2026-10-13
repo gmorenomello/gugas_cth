@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { startSession } from "./start";
+
 // Student goal, sprint 3: I judge each answer, and the app tells me whether I was right,
 // including when the answer was planted to test me. The test copy of the app plants every answer.
 test("judge a planted answer, fooled once and then catching it", async ({ page }) => {
-  await page.goto("/");
-  await page.getByLabel("Choose PDFs").setInputFiles(["e2e/fixtures/notes.pdf"]);
+  await startSession(page, ["e2e/fixtures/notes.pdf"]);
   await expect(page.getByText("Some answers are deliberately wrong.")).toBeVisible();
 
   const question = page.getByRole("textbox", { name: "Your question" });

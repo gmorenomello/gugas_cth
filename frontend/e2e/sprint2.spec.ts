@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { startSession } from "./start";
+
 // Student goal, sprint 2: I ask a question and get an answer with its passage highlighted in
 // my document. The test copy of the app has a scripted model that always cites line 2 (and always plants).
 test("ask a question and see the answer with its passage highlighted", async ({ page }) => {
-  await page.goto("/");
-  await page.getByLabel("Choose PDFs").setInputFiles(["e2e/fixtures/notes.pdf"]);
+  await startSession(page, ["e2e/fixtures/notes.pdf"]);
   await expect(page.getByText("Reading full text")).toBeVisible();
 
   await page.getByRole("textbox", { name: "Your question" }).fill("What happens on line two?");

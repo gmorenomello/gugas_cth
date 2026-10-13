@@ -1,0 +1,8 @@
+[
+  {
+    "name": "gemma4:latest",
+    "label": "Gemma 4 (8B)",
+    "size": "about 9.6 GB",
+    "note": "The model CT_Harness was tested with."
+  }
+]

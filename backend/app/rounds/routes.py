@@ -1,8 +1,6 @@
 import json
 import sqlite3
 from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from itertools import groupby
 from typing import Literal
 
@@ -14,16 +12,8 @@ from app.providers.base import ModelMissing, Provider, ProviderUnreachable, Unus
 from app.rounds import grading
 from app.rounds.pipeline import NumberedLine, TooLong, answer_question, tokens_needed
 from app.rounds.verdict import feedback, outcome_after
-from app.storage import Storage
-
-
-@dataclass
-class Settings:
-    model: str
-    reading_length: int
-    share_correct: int  # percentage of answers served correct; the rest are planted
-    # a try with a larger percentage of copied words is rejected
-    own_words_threshold: int = 50
+from app.settings import Settings
+from app.storage import Storage, now
 
 
 class Judgement(BaseModel):
@@ -45,8 +35,9 @@ class Ending(BaseModel):
     outcome: Literal["skipped", "disputed"]
 
 
-# Outcomes after which the correct answer and the key points are shown.
-ANSWER_REVEALED = ("accepted", "answer shown", "skipped", "disputed")
+# Outcomes after which the correct answer and the key points are shown. A round is abandoned
+# only by closing its session, and a closed session has nothing left to protect.
+ANSWER_REVEALED = ("accepted", "answer shown", "skipped", "disputed", "abandoned")
 
 
 def failure(error: Exception, settings: "Settings") -> dict:
@@ -84,10 +75,6 @@ class Question(BaseModel):
         if not value.strip():
             raise ValueError("the question is empty")
         return value.strip()
-
-
-def now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def session_lines(db, session_id: int) -> list:
@@ -161,7 +148,7 @@ def round_view(db, round_row) -> dict:
         "answer": round_row["served_answer"],
         "outcome": round_row["outcome"],
         "verdict": verdict,
-        "planted": planted if verdict else None,
+        "planted": planted if verdict or round_row["outcome"] == "abandoned" else None,
         "feedback": feedback(planted, verdict) if verdict else None,
         "tries": [{"text": row["text"], "feedback": row["feedback"]} for row in tries],
         "correct_answer": round_row["correct_answer"] if revealed else None,
@@ -178,10 +165,15 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
     router = APIRouter(prefix="/api")
     cancelled: set[str] = set()
 
+    def fail(error: Exception) -> dict:
+        storage.log(f"model call failed: {error!r}")
+        return failure(error, settings)
+
     def answer(session_id: int, question: Question) -> Iterator[dict]:
         asked_at = now()
         with storage.connect() as db:
             rows = session_lines(db, session_id)
+            session = db.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
         lines = [NumberedLine(number, row["text"]) for number, row in enumerate(rows, 1)]
         steps = answer_question(
             provider,
@@ -189,7 +181,8 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
             settings.reading_length,
             lines,
             question.question,
-            share_correct=settings.share_correct,
+            share_correct=session["share_correct"],
+            answer_prompt=session["answer_prompt"],
         )
         try:
             while True:
@@ -197,15 +190,27 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
         except StopIteration as finished:
             result = finished.value
         except MODEL_FAILURES as error:
-            yield failure(error, settings)
+            yield fail(error)
             return
 
         if question.request_id in cancelled:
             cancelled.discard(question.request_id)
             yield {"cancelled": True}
             return
-        usable, plant = result.outcome is None, result.plant
+        usable = result.outcome is None
         cited = passages([rows[number - 1] for number in result.cited]) if usable else []
+        try:
+            view = store(session_id, question.question, result, cited, asked_at)
+        except sqlite3.OperationalError as error:  # disk full, or the volume is not writable
+            storage.log(f"could not save a round: {error!r}")
+            yield {"error": "cannot_save"}
+            return
+        # Not inside a connection: a streamed generator can resume on another thread, and a
+        # SQLite connection must be closed by the thread that opened it.
+        yield {"round": view}
+
+    def store(session_id: int, asked: str, result, cited: list[dict], asked_at: str) -> dict:
+        usable, plant = result.outcome is None, result.plant
         with storage.connect() as db:
             round_id = db.execute(
                 "INSERT INTO round (session_id, question, correct_answer, served_answer, planted,"
@@ -215,7 +220,7 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'full text', ?, ?, ?, ?)",
                 (
                     session_id,
-                    question.question,
+                    asked,
                     result.answer if usable else None,
                     (plant.answer if plant else result.answer) if usable else None,
                     plant is not None,
@@ -242,16 +247,18 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
                 ],
             )  # fmt: skip
             stored = db.execute("SELECT * FROM round WHERE id = ?", (round_id,)).fetchone()
-            view = round_view(db, stored)
-        # Outside the block: a streamed generator can resume on another thread, and a SQLite
-        # connection must be closed by the thread that opened it.
-        yield {"round": view}
+            return round_view(db, stored)
 
     @router.post("/sessions/{session_id}/questions")
     def ask(session_id: int, question: Question):
         with storage.connect() as db:
-            if not db.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone():
-                raise HTTPException(404, "No such session")
+            session = db.execute(
+                "SELECT closed_at FROM session WHERE id = ?", (session_id,)
+            ).fetchone()
+        if not session:
+            raise HTTPException(404, "No such session")
+        if session["closed_at"]:
+            raise HTTPException(409, "This session is closed")
         stream = (json.dumps(event) + "\n" for event in answer(session_id, question))
         return StreamingResponse(stream, media_type="application/x-ndjson")
 
@@ -267,7 +274,7 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
                 raise HTTPException(404, "No such round")
             judged = db.execute(
                 "UPDATE round SET verdict = ?, judged_at = ?, outcome = ? WHERE id = ?"
-                " AND verdict IS NULL AND served_answer IS NOT NULL",
+                " AND verdict IS NULL AND outcome IS NULL AND served_answer IS NOT NULL",
                 (
                     judgement.verdict,
                     now(),
@@ -297,6 +304,9 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
             number = db.execute(
                 "SELECT COUNT(*) FROM try WHERE round_id = ?", (round_id,)
             ).fetchone()[0] + 1  # fmt: skip
+            threshold = db.execute(
+                "SELECT own_words_threshold FROM session WHERE id = ?", (row["session_id"],)
+            ).fetchone()[0]
         try:
             # judged against the correct answer's key points; the served answer is never sent
             labelled = grading.label(
@@ -309,10 +319,10 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
                 paraphrase.text,
             )
         except MODEL_FAILURES as error:  # no try is recorded, so it does not count
-            raise HTTPException(502, failure(error, settings)) from error
+            raise HTTPException(502, fail(error)) from error
         sources = [*cited, row["correct_answer"], row["served_answer"]]
         share = grading.copied_share(paraphrase.text, sources)
-        copied = share * 100 > settings.own_words_threshold
+        copied = share * 100 > threshold
         kind = grading.kind_of(labelled.labels, labelled.contradicts, copied)
         outcome = grading.outcome_after_try(kind, number)
         with storage.connect() as db:

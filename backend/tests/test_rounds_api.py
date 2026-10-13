@@ -24,7 +24,13 @@ PLANTED_ROUND = [*CORRECT_ROUND, PLANT, WRONG]
 def app(tmp_path):
     """Returns start(replies) -> (client, session, provider)."""
 
-    def start(replies, reading_length=8192, files=(("notes.pdf", NOTES),), share_correct=100):
+    def start(
+        replies,
+        reading_length=8192,
+        files=(("notes.pdf", NOTES),),
+        share_correct=100,
+        session_share=None,  # the share chosen for this one session when it starts
+    ):
         provider = FakeProvider(version="0.40.2", replies=replies)
         client = TestClient(
             create_app(
@@ -42,9 +48,17 @@ def app(tmp_path):
             )
             for name, pages in files
         ]
-        return client, client.post("/api/sessions", files=uploads).json(), provider
+        fields = {} if session_share is None else {"share_correct": session_share}
+        started = client.post("/api/sessions", files=uploads, data=fields)
+        return client, json.loads(started.text.splitlines()[-1])["session"], provider
 
     return start
+
+
+def again(client, tmp_path):
+    """A second session on the same notes, taking the settings as they are now."""
+    files = [("files", ("notes.pdf", (tmp_path / "notes.pdf").read_bytes(), "application/pdf"))]
+    return json.loads(client.post("/api/sessions", files=files).text.splitlines()[-1])["session"]
 
 
 def ask(client, session, question="How long do cats sleep?", request_id="r1"):
@@ -188,10 +202,14 @@ def test_a_planted_answer_is_served_with_the_citation_of_the_correct_answer(app,
     client, session, _ = app(CORRECT_ROUND + PLANTED_ROUND, share_correct=100)
     correct = ask(client, session)[-1]["round"]
     assert correct["answer"] == "Sixteen hours."
-    client.app.state.settings.share_correct = 0
-    planted = ask(client, session, request_id="r2")[-1]["round"]
+    client.put("/api/settings", json={"share_correct": 0})
+    always_planted = again(client, tmp_path)
+    planted = ask(client, always_planted, request_id="r2")[-1]["round"]
     assert planted["answer"] == "Six hours."
-    assert planted["citation"] == correct["citation"]
+    place = ("page", "paragraph", "line_from", "line_to", "text")
+    assert [[p[k] for k in place] for p in planted["citation"]] == [
+        [p[k] for k in place] for p in correct["citation"]
+    ]
 
 
 def test_the_round_does_not_say_it_is_planted_until_it_is_judged(app, tmp_path):
@@ -258,12 +276,14 @@ MISSING = {"labels": ["missing"], "contradictions": [], "hint": "How long exactl
 
 
 @pytest.fixture
-def writing(app):
+def writing(app, tmp_path):
     """A planted round, judged, waiting for its paraphrase. Returns (client, session, round_id)."""
 
     def start(*grading_replies, own_words_threshold=50):
         client, session, _ = app([*PLANTED_ROUND, *grading_replies], share_correct=0)
-        client.app.state.settings.own_words_threshold = own_words_threshold
+        if own_words_threshold != 50:  # fixed when a session starts, so start another
+            client.put("/api/settings", json={"own_words_threshold": own_words_threshold})
+            session = again(client, tmp_path)
         round_id = ask(client, session)[-1]["round"]["id"]
         judge(client, round_id, "wrong")
         return client, session, round_id
@@ -369,3 +389,84 @@ def test_a_paraphrase_is_never_judged_against_the_planted_answer(writing):
     attempt(client, round_id)
     sent = json.dumps(client.app.state.provider.calls[-1]["messages"])
     assert "Six hours." not in sent and "A cat sleeps sixteen hours." in sent
+
+
+# Sprint 5: what a session fixes when it starts, closing, and failures that are not the model's.
+
+
+def test_an_edited_answer_prompt_reaches_the_answer_call_and_no_other(app, tmp_path):
+    """Acceptance check: the student's prompt cannot reveal or change what is planted."""
+    client, _, provider = app([*PLANTED_ROUND, MISSING], share_correct=0)
+    client.put("/api/settings", json={"answer_prompt": "Answer like a PIRATE-MARKER."})
+    session = again(client, tmp_path)
+    round_id = ask(client, session)[-1]["round"]["id"]
+    judge(client, round_id, "wrong")
+    attempt(client, round_id)
+    sent = [json.dumps(call["messages"]) for call in provider.calls]
+    assert len(sent) == 6  # answer, support, key points, plant, planted check, grading
+    assert "PIRATE-MARKER" in sent[0]
+    assert not any("PIRATE-MARKER" in other for other in sent[1:])
+
+
+def test_what_a_session_fixed_at_its_start_ignores_later_changes(app):
+    client, session, provider = app(CORRECT_ROUND, share_correct=100)
+    client.put("/api/settings", json={"share_correct": 0, "answer_prompt": "LATER-MARKER"})
+    served = ask(client, session)[-1]["round"]
+    assert served["answer"] == "Sixteen hours."  # still never planted
+    assert "LATER-MARKER" not in json.dumps(provider.calls[0]["messages"])
+
+
+def test_the_model_and_reading_length_apply_at_once(app):
+    client, session, provider = app(CORRECT_ROUND)
+    client.put("/api/settings", json={"model": "other:1b", "reading_length": 4096})
+    ask(client, session)
+    assert (provider.calls[0]["model"], provider.calls[0]["reading_length"]) == ("other:1b", 4096)
+
+
+def test_the_share_of_correct_answers_can_be_set_for_one_session(app):
+    client, session, _ = app(PLANTED_ROUND, share_correct=100, session_share=0)
+    assert ask(client, session)[-1]["round"]["answer"] == "Six hours."
+    assert client.get("/api/settings").json()["share_correct"] == 100
+
+
+def test_closing_a_session_abandons_unfinished_rounds_and_takes_no_more_questions(app):
+    client, session, _ = app(CORRECT_ROUND * 2 + PLANTED_ROUND, share_correct=100)
+    finished = ask(client, session)[-1]["round"]["id"]
+    judge(client, finished, "correct")
+    unjudged = ask(client, session, request_id="r2")[-1]["round"]["id"]
+    client.post(f"/api/sessions/{session['id']}/close")
+    first, second = rounds(client, session)
+    assert (first["outcome"], second["outcome"]) == ("confirmed", "abandoned")
+    # nothing is left to protect in a closed session: the replay shows what the answer was
+    assert (second["planted"], second["correct_answer"]) == (False, "Sixteen hours.")
+    assert (
+        client.post(f"/api/rounds/{unjudged}/verdict", json={"verdict": "wrong"}).status_code == 409
+    )
+    asked = client.post(
+        f"/api/sessions/{session['id']}/questions", json={"question": "q", "request_id": "r3"}
+    )
+    assert asked.status_code == 409
+
+
+def test_a_failed_model_call_is_written_to_the_log_and_not_to_the_record(app):
+    client, session, _ = app([ProviderUnreachable("connection refused by test")])
+    ask(client, session)
+    assert "connection refused by test" in client.get("/api/log").text
+    assert rounds(client, session) == []
+
+
+def test_when_the_round_cannot_be_saved_the_student_is_told(app, tmp_path):
+    database = tmp_path / "data" / "ct_harness.sqlite"
+
+    def disk_goes_read_only():
+        database.chmod(0o444)
+        return KEY_POINTS
+
+    client, session, _ = app([GOOD, SUPPORTED, disk_goes_read_only])
+    try:
+        assert ask(client, session)[-1] == {"error": "cannot_save"}
+        refused = client.put("/api/settings", json={"share_correct": 5})
+        assert (refused.status_code, refused.json()["detail"]) == (507, {"error": "cannot_save"})
+    finally:
+        database.chmod(0o644)
+    assert rounds(client, session) == []

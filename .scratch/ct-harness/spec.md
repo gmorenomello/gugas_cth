@@ -129,13 +129,13 @@ Sources: [Round rules and product shape](issues/01-round-rules-and-product-shape
 
 ### First run
 
-Two steps before the home screen: check the connection to Ollama, then pick or download a model.
+Two steps before the home screen: check the connection to Ollama, then pick or download a model. They are shown only while something is missing; with Ollama connected and the chosen model installed the app opens on the home screen, and the live connection status is in Settings (sprint 5). Once passed, the steps do not return in that browser tab: a model that goes missing later is reported in the round panel, so nothing typed is lost.
 
 ### Home
 
 - A list of sessions: name, documents, date, number of rounds, open or closed. A "New session" button. When empty, two sentences explaining the idea.
 - New session: drop one or more PDFs; the name comes from the first document and is editable; the share of correct answers can be overridden under "Advanced". The document set is fixed once the session starts.
-- While documents are prepared: progress per document, then how many tokens the documents need and whether the session runs on full text or search, with the option to raise the reading length.
+- While documents are prepared: progress per document, then how many tokens the documents need and whether the session runs on full text or search, with the option to raise the reading length. The student then presses "Open session", so refused files and warnings are read first (sprint 5).
 
 ### Round screen
 
@@ -153,7 +153,9 @@ Mock: [prototypes/10-round-screen/round-screen-PROTOTYPE.html](prototypes/10-rou
 
 - A session can be left and resumed; several may be open.
 - Closing is final, with a confirmation. Closing mid-round is allowed and records the round as abandoned.
-- A closed session is a read-only replay with Export, Report and Delete. Delete removes the record and the documents, after a confirmation.
+- A closed session is a read-only replay with Export, Report and Delete. Delete removes the record and the documents, after a confirmation. Delete is offered on an open session too, so a session started with the wrong files does not need two confirmations (sprint 5).
+- In the replay, an abandoned round shows whether its answer was planted and what the correct answer was: a closed session has nothing left to protect.
+- The first-session introduction is remembered per browser, not in the database.
 
 Sources: [What the round screen looks like](issues/10-round-screen.md), [What the home screen and the rest of the round screen do](issues/17-screens-outside-the-round.md).
 
@@ -167,10 +169,13 @@ Sources: [What the round screen looks like](issues/10-round-screen.md), [What th
 | Prompts | Q&A prompt, report prompt | |
 
 - When the address is not the student's own machine, the screen states that their documents are sent there.
-- Downloads come from a list shipped with the app or by typed name, with a progress bar. The shipped list has DeepSeek V4 Flash as the default suggestion and gemma4 as the smaller option that passed the prototype, each with its download size. The app warns when the selected model is below an 8B-class model.
+- Downloads come from a list shipped with the app or by typed name, with a progress bar. The shipped list holds only gemma4 for now (about 9.6 GB), the one model proven on this pipeline; DeepSeek V4 Flash joins it if it passes the live tests in sprint 8 (changed in sprint 5: a suggestion the app cannot vouch for is worse than none). The app warns when the selected model is below an 8B-class model, read from the parameter count Ollama reports.
 - Each prompt has an editable box, a length limit, "Restore default", and the fixed part shown read-only under "What the system always adds". An empty box means the default.
 - The Q&A prompt reaches only the answer call, so it cannot reveal which answers are planted. The report prompt reaches only the report call.
 - Probability, prompts and threshold are fixed when a session starts and apply to new sessions only. Model and reading length apply at once; an open session shows a notice if its mode switched.
+- Settings are saved with a Save button, not as each control changes, and the dialog stays open so the result (for example the off-machine notice) can be read.
+- Not built yet (sprint 5): the per-job model overrides, which wait for a second model worth using; the report prompt, which arrives with the report in sprint 6; and the mode-switch notice, which arrives with search in sprint 7.
+- The API key is stored in the app's database as plain text and is never exported.
 - "Reset all settings", with a confirmation. It does not touch sessions.
 
 Source: [What the settings and prompt-editor screens contain](issues/16-settings-screens.md).
@@ -222,7 +227,8 @@ Every message says what happened, why if known, and what to do next, with one ma
 - **A call fails or is cancelled before the answer is shown:** no round is created and the question stays in the box.
 - **A failure after the answer is shown:** it does not count as a try; the text stays and the student presses Check again. Grading has no slow notice or Cancel (one call, about seven seconds on gemma4).
 - **An unusable reply after its retry:** treated as a failed call, with "the model gave an unusable reply; try again or choose a stronger model".
-- **Cannot save:** further rounds are blocked until fixed.
+- **Cannot save:** the student is told nothing was recorded and what to do; the round is not created. Each later attempt fails the same way until the disk is fixed (built in sprint 5 as a message per attempt, not a standing block).
+- **The log:** failed model calls, failed downloads and failed saves are written to `ct_harness.log` beside the database and shown under Help, "Show log".
 
 Source: [How failures are shown](issues/18-failure-states.md).
 
@@ -246,7 +252,11 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 
 ## Risks to check during the build
 
-- **The default model is untested.** DeepSeek V4 Flash was not part of the prototype, and the copy on the owner's machine is 86 GB, beyond a typical student laptop. Only gemma4 (8B) is proven on this pipeline; a 2B model failed it.
+- **The default model is untested.** DeepSeek V4 Flash was not part of the prototype, and the copy on the owner's machine is 86 GB, beyond a typical student laptop. Only gemma4 (8B) is proven on this pipeline; a 2B model failed it. Since sprint 5 gemma4 is the default and the only suggested download.
+- **The student's prompt can break answers.** It is appended to the fixed answer prompt and can ask for anything, including ignoring the document. The support check still guards the citation, but nothing else limits it. One live check: "Answer in Portuguese, in one sentence" produced a Portuguese answer with the right citation.
+- **Key points stay in the document's language** even when the student's prompt changes the answer's language, because the prompt does not reach the key-points call. Paraphrases are accepted in any language, so this is cosmetic.
+- **Live grading is not fully stable.** In sprint 5 one of four runs of the nine grading cases rejected a correct paraphrase that added true outside facts; the grading prompt was unchanged.
+- **A remote or cloud Ollama address is untested.** The address and key are sent correctly to a fake, but no live run has used anything but the local Ollama.
 - **Container to host Ollama** is untested on all three systems. On Linux, Ollama listens on the loopback address only by default, so it likely needs a changed Ollama setting, which exposes Ollama to the local network.
 - **Ollama Cloud:** no structured output per its docs; embeddings and overflow behaviour there are unverified. The cloud route sends the student's documents off their machine.
 - **The truncation flag is undocumented.** It was read from Ollama's source and proven on 0.40.2 only.

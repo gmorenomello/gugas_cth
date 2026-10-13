@@ -14,6 +14,8 @@ def test_reachable_and_supported(tmp_path):
         "version": "0.40.2",
         "supported": True,
         "minimum_version": "0.40.2",
+        "model": "gemma4:latest",
+        "model_installed": False,
     }
 
 
@@ -30,6 +32,8 @@ def test_unreachable(tmp_path):
         "version": None,
         "supported": False,
         "minimum_version": "0.40.2",
+        "model": "gemma4:latest",
+        "model_installed": False,
     }
 
 
