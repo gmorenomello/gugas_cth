@@ -10,3 +10,5 @@ backend/app/static/
 # prototype inputs and outputs
 .scratch/ct-harness/prototypes/**/pdfs/
 .scratch/ct-harness/prototypes/**/out_*.json
+frontend/test-results/
+frontend/playwright-report/

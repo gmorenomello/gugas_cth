@@ -144,10 +144,13 @@ A sprint item is done when: its tests were written first and pass; the pipeline 
 - The app sets itself up: first run checks Ollama and offers a model download, and no file needs editing by hand.
 - It cannot remove the two prerequisites. A student with nothing installed must install Docker and Ollama first, and on Windows the Docker install can need administrator rights and a restart. The install guide says this plainly on its first line.
 
-## Decisions the owner must make before Sprint 0
+## Local-only for now
 
-- **The GitHub repository:** the pipeline and the published image need one. Public or private, and under which account.
-- **The licence,** since the image will be distributed to students.
+Decided by the owner 2026-10-13: the git repository stays local. Until that changes:
+
+- `./check.sh` is the pipeline. It runs the same steps as `.github/workflows/ci.yml`, plus the end-to-end test, and is run before every commit.
+- No image is published. The launcher starts an image built on this machine, so the "student never builds anything" part of the install cannot be exercised yet.
+- Still open, and needed before Sprint 8 at the latest: where the repository and image are hosted, and the licence.
 
 ## Order and dependencies
 

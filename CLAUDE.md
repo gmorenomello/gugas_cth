@@ -23,6 +23,8 @@ Frontend, from `frontend/`:
 
 Whole app, from the root:
 
+- `./check.sh` runs the whole pipeline locally (lint, tests, build, container, end-to-end). Run it before every commit; `LIVE=1 ./check.sh` adds the live tests. The repository is local only for now, so this replaces the GitHub pipeline.
+- `npm run e2e` in `frontend/` runs the Playwright tests against the running container.
 - `docker compose up -d --build` builds and starts it at http://127.0.0.1:8321. `launchers/CT_Harness.command` is what a student double-clicks.
 
 ## What this is
