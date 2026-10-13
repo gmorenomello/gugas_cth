@@ -1,12 +1,21 @@
 import { Box, Button, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
-import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { Document, Line } from "./api";
 
 export type PageProps = { url: string; page: number; zoom: number; children: ReactNode };
 
+/** What the viewer is showing. Owned by the session screen so a citation can move it. */
+export type View = {
+  documentIndex: number;
+  page: number;
+  highlight: { from: number; to: number } | null;
+};
+
 type Props = {
   documents: Document[];
+  view: View;
+  onView: (view: View) => void;
   loadLines: (documentId: number, page: number) => Promise<Line[]>;
   fileUrl: (documentId: number) => string;
   Page: ComponentType<PageProps>;
@@ -17,39 +26,34 @@ const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
 const percent = (fraction: number) => `${fraction * 100}%`;
 
-export function DocumentViewer({ documents, loadLines, fileUrl, Page }: Props) {
-  const [documentIndex, setDocumentIndex] = useState(0);
-  const [page, setPage] = useState(1);
-  const [typedPage, setTypedPage] = useState("1");
+export function DocumentViewer({ documents, view, onView, loadLines, fileUrl, Page }: Props) {
+  const { documentIndex, page, highlight } = view;
   const [zoom, setZoom] = useState(1);
-  const [lines, setLines] = useState<Line[]>([]);
-  const [highlighted, setHighlighted] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; lines: Line[] }>({ key: "", lines: [] });
+  const firstHighlight = useRef<HTMLDivElement>(null);
   const document = documents[documentIndex];
+  const key = `${document.id}/${page}`;
+  const lines = loaded.key === key ? loaded.lines : []; // never show another page's lines
 
   useEffect(() => {
     let current = true;
     loadLines(document.id, page).then(
-      (loaded) => current && setLines(loaded),
-      () => current && setLines([]),
+      (lines) => current && setLoaded({ key, lines }),
+      () => current && setLoaded({ key, lines: [] }),
     );
     return () => {
       current = false;
     };
-  }, [loadLines, document.id, page]);
+  }, [loadLines, document.id, page, key]);
 
-  function show(nextDocumentIndex: number, nextPage: number) {
-    setDocumentIndex(nextDocumentIndex);
-    setPage(nextPage);
-    setTypedPage(String(nextPage));
-    setHighlighted(null);
-    setLines([]);
-  }
+  const highlightShown = highlight !== null && lines.length > 0;
+  useEffect(() => {
+    if (highlightShown) firstHighlight.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [highlightShown, highlight?.from, key]);
 
-  function commitTypedPage() {
-    const wanted = Number(typedPage);
-    const exists = Number.isInteger(wanted) && wanted >= 1 && wanted <= document.page_count;
-    show(documentIndex, exists ? wanted : page);
-  }
+  const show = (nextDocumentIndex: number, nextPage: number) =>
+    onView({ documentIndex: nextDocumentIndex, page: nextPage, highlight: null });
+  const isHighlighted = (line: number) => highlight !== null && line >= highlight.from && line <= highlight.to;
 
   return (
     <Stack spacing={1}>
@@ -70,16 +74,10 @@ export function DocumentViewer({ documents, loadLines, fileUrl, Page }: Props) {
         <Button aria-label="Previous page" disabled={page <= 1} onClick={() => show(documentIndex, page - 1)}>
           ‹ Previous
         </Button>
-        <TextField
-          label="Page"
-          type="number"
-          size="small"
-          value={typedPage}
-          onChange={(event) => setTypedPage(event.target.value)}
-          onBlur={commitTypedPage}
-          onKeyDown={(event) => event.key === "Enter" && commitTypedPage()}
-          sx={{ width: 90 }}
-          slotProps={{ htmlInput: { min: 1, max: document.page_count } }}
+        <PageInput
+          page={page}
+          pageCount={document.page_count}
+          onPage={(wanted) => show(documentIndex, wanted)}
         />
         <Typography>of {document.page_count}</Typography>
         <Button
@@ -105,9 +103,10 @@ export function DocumentViewer({ documents, loadLines, fileUrl, Page }: Props) {
         <Page url={fileUrl(document.id)} page={page} zoom={zoom}>
           {lines.map(({ line, box }) => (
             <Box key={line}>
-              {highlighted === line && (
+              {isHighlighted(line) && (
                 <Box
                   data-testid="highlight"
+                  ref={line === highlight?.from ? firstHighlight : undefined}
                   sx={{
                     position: "absolute",
                     left: percent(box.left),
@@ -122,8 +121,14 @@ export function DocumentViewer({ documents, loadLines, fileUrl, Page }: Props) {
               <Box
                 component="button"
                 aria-label={`Line ${line}`}
-                aria-pressed={highlighted === line}
-                onClick={() => setHighlighted(highlighted === line ? null : line)}
+                aria-pressed={isHighlighted(line)}
+                onClick={() =>
+                  onView({
+                    ...view,
+                    highlight:
+                      highlight?.from === line && highlight.to === line ? null : { from: line, to: line },
+                  })
+                }
                 sx={{
                   position: "absolute",
                   left: percent(box.left),
@@ -146,5 +151,31 @@ export function DocumentViewer({ documents, loadLines, fileUrl, Page }: Props) {
         </Page>
       </Box>
     </Stack>
+  );
+}
+
+function PageInput(props: { page: number; pageCount: number; onPage: (page: number) => void }) {
+  // What was typed counts only for the page it was typed on; once the page changes, show the real one.
+  const [typed, setTyped] = useState({ onPage: props.page, text: String(props.page) });
+  const text = typed.onPage === props.page ? typed.text : String(props.page);
+
+  function commit() {
+    const wanted = Number(text);
+    if (Number.isInteger(wanted) && wanted >= 1 && wanted <= props.pageCount) props.onPage(wanted);
+    else setTyped({ onPage: props.page, text: String(props.page) });
+  }
+
+  return (
+    <TextField
+      label="Page"
+      type="number"
+      size="small"
+      value={text}
+      onChange={(event) => setTyped({ onPage: props.page, text: event.target.value })}
+      onBlur={commit}
+      onKeyDown={(event) => event.key === "Enter" && commit()}
+      sx={{ width: 90 }}
+      slotProps={{ htmlInput: { min: 1, max: props.pageCount } }}
+    />
   );
 }

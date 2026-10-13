@@ -25,7 +25,7 @@ test("explains itself when there are no sessions yet", async () => {
 });
 
 test("uploading PDFs opens the new session", async () => {
-  const session = { id: 3, name: "a", documents: [] };
+  const session = { id: 3, name: "a", documents: [], tokens_needed: 1200, reading_length: 8192, fits: true };
   const { onOpen, startSession, user } = show({ session, refused: [] });
   await user.upload(screen.getByLabelText("Choose PDFs"), [pdf("a.pdf"), pdf("b.pdf")]);
   expect(startSession).toHaveBeenCalledWith([expect.any(File), expect.any(File)]);

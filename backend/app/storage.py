@@ -32,6 +32,35 @@ MIGRATIONS = [
         PRIMARY KEY (document_id, page, line)
     ) WITHOUT ROWID;
     """,
+    """
+    CREATE TABLE round (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+        question TEXT NOT NULL,
+        correct_answer TEXT,
+        served_answer TEXT,
+        planted INTEGER NOT NULL DEFAULT 0,
+        outcome TEXT,
+        model TEXT NOT NULL,
+        reading_length INTEGER NOT NULL,
+        mode TEXT NOT NULL,
+        answer_retries INTEGER NOT NULL,
+        support_retries INTEGER NOT NULL,
+        asked_at TEXT NOT NULL,
+        answered_at TEXT NOT NULL
+    );
+    CREATE TABLE passage (
+        round_id INTEGER NOT NULL REFERENCES round(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        document_id INTEGER NOT NULL REFERENCES document(id),
+        page INTEGER NOT NULL,
+        paragraph INTEGER NOT NULL,
+        line_from INTEGER NOT NULL,
+        line_to INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (round_id, position)
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

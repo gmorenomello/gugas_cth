@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Sprints 0 and 1 of `.scratch/ct-harness/plan.md` are built: the container starts and reports whether it reaches Ollama, and a student can upload PDFs, read them with line numbers and highlight a line. Asking questions (sprint 2 onward) does not exist yet. Read `.scratch/ct-harness/spec.md` and the plan before adding features, and follow the plan's working rules (a failing test first).
+Sprints 0 to 2 of `.scratch/ct-harness/plan.md` are built: upload PDFs, read them with line numbers, and ask a question to get a correct answer with its passage highlighted (or "not covered" / "unreliable"). Planting, verdicts and paraphrases (sprint 3 onward) do not exist yet, so every answer served today is the correct one. Read `.scratch/ct-harness/spec.md` and the plan before adding features, and follow the plan's working rules (a failing test first).
+
+Until the settings screen exists (sprint 5), the model and reading length come from `CT_MODEL` (default `gemma4:latest`) and `CT_READING_LENGTH` (default 8192), read by docker compose from an uncommitted `.env`.
 
 ## Commands
 
@@ -47,10 +49,15 @@ Rules that span the whole codebase:
 
 - `backend/app/providers/`: the provider interface (`base.py`), the Ollama provider and the fake used by tests.
 - `backend/app/documents/`: `extraction.py` turns a PDF into numbered lines with boxes; `routes.py` holds the session and document routes.
+- `backend/app/rounds/`: `pipeline.py` is the answer pipeline, a generator that yields a status as each step starts and returns the result; `routes.py` streams those statuses to the browser as one JSON object per line, then stores the round. Prompts are files in `backend/app/prompts/`, one per call.
 - `backend/app/storage.py`: the SQLite file and its migrations. Migrations are append-only and run at start-up.
 - `backend/tests/pdfs.py`: generates the fixture PDFs; add a fixture here when extraction meets a new layout.
-- `frontend/src/`: `DocumentViewer` (controls, line numbers, highlight) takes the page renderer as a prop so tests run without a canvas; `PdfPage` is the PDF.js renderer.
+- `frontend/src/`: `SessionView` owns what the viewer shows, so a citation in `RoundPanel` can move the document and highlight a passage. `DocumentViewer` (controls, line numbers, highlight) takes the page renderer as a prop so tests run without a canvas; `PdfPage` is the PDF.js renderer.
 - Line boxes are stored as fractions of the page as shown on screen, from the top-left corner, so the viewer positions overlays in percentages and needs no PDF coordinate maths.
+
+- The model cites lines by one number that runs across all of a session's documents (the line's position in reading order); `routes.py` maps it back to document, page and line.
+- The image contains the fake provider: setting `CT_FAKE_REPLIES` to a JSON list makes the app answer from that script. Only `check.sh` uses it, for the end-to-end test.
+- `tests/test_live_citations.py` asks sixteen real questions of a real model (about five minutes). Run it after changing a prompt or the pipeline.
 
 ## Where things are
 

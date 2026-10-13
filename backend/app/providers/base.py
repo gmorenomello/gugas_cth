@@ -15,6 +15,14 @@ class PromptTooLong(Exception):
     """The prompt does not fit the reading length. Never sent truncated."""
 
 
+class UnusableReply(Exception):
+    """The model answered, but not with the JSON it was asked for."""
+
+
+class ModelMissing(Exception):
+    """The chosen model is not installed on the provider."""
+
+
 class Provider(Protocol):
     def version(self) -> str: ...
 

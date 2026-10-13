@@ -1,9 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { Document, Line } from "./api";
-import { DocumentViewer } from "./DocumentViewer";
+import { DocumentViewer, type View } from "./DocumentViewer";
 
 const documents: Document[] = [
   { id: 1, name: "notes.pdf", page_count: 3, uncitable_pages: [] },
@@ -19,16 +19,38 @@ const Page = (props: { url: string; page: number; zoom: number; children: ReactN
   </div>
 );
 
-function show() {
+function show(start: View = { documentIndex: 0, page: 1, highlight: null }) {
   const loadLines = vi.fn(async (documentId: number, page: number) => [
     line(1, `doc ${documentId} page ${page} first`),
     line(2, `doc ${documentId} page ${page} second`),
+    line(3, `doc ${documentId} page ${page} third`),
   ]);
-  render(
-    <DocumentViewer documents={documents} loadLines={loadLines} fileUrl={(id) => `/file/${id}`} Page={Page} />,
-  );
+  // The session screen owns what the viewer shows, so a citation can move it.
+  function Harness() {
+    const [view, setView] = useState(start);
+    return (
+      <DocumentViewer
+        documents={documents}
+        view={view}
+        onView={setView}
+        loadLines={loadLines}
+        fileUrl={(id) => `/file/${id}`}
+        Page={Page}
+      />
+    );
+  }
+  render(<Harness />);
   return { loadLines, user: userEvent.setup() };
 }
+
+test("shows the document, page and highlighted lines it is told to", async () => {
+  show({ documentIndex: 1, page: 1, highlight: { from: 2, to: 3 } });
+  expect(await screen.findByText("of 1")).toBeInTheDocument();
+  expect(screen.getByTestId("page")).toHaveAttribute("data-url", "/file/2");
+  expect(await screen.findAllByTestId("highlight")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Line 1" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "Line 3" })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("opens the first document on page 1 and says how many pages there are", async () => {
   show();

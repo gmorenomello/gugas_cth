@@ -3,7 +3,37 @@ export type Line = { paragraph: number; line: number; text: string; box: Box };
 export type Document = { id: number; name: string; page_count: number; uncitable_pages: number[] };
 export type RefusalReason = "scanned" | "password" | "damaged";
 export type Refused = { name: string; reason: RefusalReason };
-export type Session = { id: number; name: string; documents: Document[] };
+export type Session = {
+  id: number;
+  name: string;
+  documents: Document[];
+  tokens_needed: number;
+  reading_length: number;
+  fits: boolean;
+};
+export type Passage = {
+  document_id: number;
+  document_name: string;
+  page: number;
+  paragraph: number;
+  line_from: number;
+  line_to: number;
+  text: string;
+};
+export type Outcome = "not covered" | "unreliable";
+export type Round = {
+  id: number;
+  question: string;
+  answer: string | null;
+  outcome: Outcome | null;
+  citation: Passage[];
+};
+export type AskStatus = "finding" | "checking";
+export type AskFailure =
+  | { error: "unreachable" | "unusable_reply" }
+  | { error: "model_missing"; model: string }
+  | { error: "too_long"; needed: number; reading_length: number };
+export type AskResult = { round: Round } | AskFailure | { cancelled: true };
 export type SessionSummary = { id: number; name: string; created_at: string };
 export type Started = { session: Session | null; refused: Refused[] };
 
@@ -18,6 +48,40 @@ export const api = {
   getLines: (documentId: number, page: number) =>
     fetch(`/api/documents/${documentId}/lines?page=${page}`).then(json<Line[]>),
   fileUrl: (documentId: number) => `/api/documents/${documentId}/file`,
+  listRounds: (sessionId: number) => fetch(`/api/sessions/${sessionId}/rounds`).then(json<Round[]>),
+  cancelQuestion: (requestId: string) =>
+    fetch(`/api/questions/${requestId}/cancel`, { method: "POST" }),
+  /** Asks a question. Progress arrives through onStatus; the promise resolves with how it ended. */
+  async ask(
+    sessionId: number,
+    question: string,
+    requestId: string,
+    onStatus: (status: AskStatus) => void,
+  ): Promise<AskResult> {
+    const response = await fetch(`/api/sessions/${sessionId}/questions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, request_id: requestId }),
+    });
+    if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let unread = "";
+    let result: AskResult | undefined;
+    for (;;) {
+      const { value, done } = await reader.read();
+      unread += value ?? "";
+      const lines = unread.split("\n");
+      unread = lines.pop() ?? "";
+      for (const line of lines.filter(Boolean)) {
+        const event = JSON.parse(line);
+        if ("status" in event) onStatus(event.status);
+        else result = event;
+      }
+      if (done) break;
+    }
+    if (!result) throw new Error("the answer stream ended early");
+    return result;
+  },
   async startSession(files: File[]): Promise<Started> {
     const form = new FormData();
     files.forEach((file) => form.append("files", file));

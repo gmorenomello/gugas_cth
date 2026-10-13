@@ -1,6 +1,7 @@
 import json
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, UploadFile
@@ -10,7 +11,8 @@ from app.documents.extraction import UnreadablePdf, extract
 from app.storage import Storage
 
 
-def documents_router(storage: Storage) -> APIRouter:
+def documents_router(storage: Storage, fit: Callable) -> APIRouter:
+    """fit(db, session_id) says whether the session's text fits the reading length."""
     router = APIRouter(prefix="/api")
 
     def session_view(db, session_id: int) -> dict:
@@ -24,6 +26,7 @@ def documents_router(storage: Storage) -> APIRouter:
         ).fetchall()
         return {
             **dict(session),
+            **fit(db, session_id),
             "documents": [
                 {**dict(d), "uncitable_pages": json.loads(d["uncitable_pages"])} for d in documents
             ],

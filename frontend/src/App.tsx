@@ -34,7 +34,7 @@ export function App() {
           </Typography>
         </Toolbar>
       </AppBar>
-      <Container component="main" maxWidth="lg" sx={{ my: 3 }}>
+      <Container component="main" maxWidth="xl" sx={{ my: 3 }}>
         <Stack spacing={3}>
           <ConnectionStatus />
           {sessionId ? (

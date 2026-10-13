@@ -56,7 +56,7 @@ Sources: [How page, paragraph and line are located in a PDF](issues/02-pdf-posit
 ## 4. Talking to Ollama
 
 - Every call states the reading length explicitly and sends the flag that refuses an oversized prompt (`truncate: false` or `shift: false` at the top level of the request). Without it Ollama silently cuts the prompt and still answers (**proven** on 0.40.2: an 18,181-token prompt was cut to 1,027 tokens with HTTP 200; with the flag it returned HTTP 400).
-- The app counts tokens itself before sending.
+- The app estimates tokens before sending, at 2.5 characters per token plus 1,000 reserved for instructions and the reply. It is an estimate, not a count: Ollama has no way to count tokens for an arbitrary model without running it. The refusal flag is what guarantees nothing is truncated (changed in sprint 2).
 - Every call in a session uses the same reading length, to avoid model reloads.
 - Reading length is a setting, default 8,192 tokens, shown beside the model's maximum (read from Ollama's model details).
 - Replies are requested as JSON. The shape is always asked for in the prompt and validated in code, with one retry on a malformed reply. The provider's schema enforcement is used as well where it exists (local Ollama has it; Ollama Cloud, per its docs, does not).
