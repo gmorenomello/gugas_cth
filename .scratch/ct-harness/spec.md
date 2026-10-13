@@ -172,9 +172,9 @@ Sources: [What the round screen looks like](issues/10-round-screen.md), [What th
 - Downloads come from a list shipped with the app or by typed name, with a progress bar. The shipped list holds only gemma4 for now (about 9.6 GB), the one model proven on this pipeline; DeepSeek V4 Flash joins it if it passes the live tests in sprint 8 (changed in sprint 5: a suggestion the app cannot vouch for is worse than none). The app warns when the selected model is below an 8B-class model, read from the parameter count Ollama reports.
 - Each prompt has an editable box, a length limit, "Restore default", and the fixed part shown read-only under "What the system always adds". An empty box means the default.
 - The Q&A prompt reaches only the answer call, so it cannot reveal which answers are planted. The report prompt reaches only the report call.
-- Probability, prompts and threshold are fixed when a session starts and apply to new sessions only. Model and reading length apply at once; an open session shows a notice if its mode switched.
+- Probability, the Q&A prompt and the threshold are fixed when a session starts and apply to new sessions only. The report prompt is read when a report is written, so a closed session's report can be written again under a new prompt; the prompt used is stored with the report (changed in sprint 6: fixing it at session start made regeneration after an edit impossible). Model and reading length apply at once; an open session shows a notice if its mode switched.
 - Settings are saved with a Save button, not as each control changes, and the dialog stays open so the result (for example the off-machine notice) can be read.
-- Not built yet (sprint 5): the per-job model overrides, which wait for a second model worth using; the report prompt, which arrives with the report in sprint 6; and the mode-switch notice, which arrives with search in sprint 7.
+- Not built yet: the per-job model overrides, which wait for a second model worth using, and the mode-switch notice, which arrives with search in sprint 7.
 - The API key is stored in the app's database as plain text and is never exported.
 - "Reset all settings", with a confirmation. It does not touch sessions.
 
@@ -184,7 +184,7 @@ Source: [What the settings and prompt-editor screens contain](issues/16-settings
 
 One stored record per session feeds the export, the report and the replay. No student name or other personal field is stored.
 
-- **Session:** the fixed settings (probability, both prompts, own-words threshold), document names and page counts, app version.
+- **Session:** the fixed settings (probability, Q&A prompt, own-words threshold), document names and page counts, app version. The report's prose is stored beside it with the report prompt and model that wrote it; its numbers are never stored.
 - **Round:** the question; the correct answer; the served answer; planted or not, the kind, the fact changed from and to; the citation's passages with their stored text; the key points; the verdict; each try (text, label per key point, copied flag, feedback shown); the outcome; a timestamp per step; counts of internal retries; the models, reading length and mode in force.
 - Raw model replies are not stored. Technical failures go to a local log, not the record.
 
@@ -197,6 +197,8 @@ Source: [What is recorded for each round](issues/15-round-record.md).
 - `rounds`: one entry per round with everything in the record, pointing at messages by position, with fixed types and null for missing values.
 - Top-level fields for the session's fixed settings, document names and page counts, and app version. Avoid the key names `prompt`, `completion`, `text`, `tools`, `images`, `chat_template_kwargs` and `conversations`.
 - Only the cited passages' text is included, never whole documents. The standing notice and the prompts are left out of `messages`.
+- Built in sprint 6 with these additions, all needed to keep `messages` alternating: a question with no answer gets a fixed reply ("Your documents do not answer this question."); "Show me the answer" and "I think my answer was right" are user lines, each answered with the correct answer; and when the third try fails the correct answer is appended to that try's feedback. An abandoned round simply stops where it was left.
+- Offered only for a closed session, because it says which answers were planted.
 - Planted answers appear verbatim in `messages`; anyone training on an export must filter on the planted flag.
 
 Sources: [The exact shape of the Hugging Face chat JSON format](issues/05-hf-chat-format.md), [What is recorded for each round](issues/15-round-record.md).
@@ -208,7 +210,9 @@ Sources: [The exact shape of the Hugging Face chat JSON format](issues/05-hf-cha
 - Any verdict other than "correct" on a planted answer counts as caught.
 - **Recommended reading, chosen by code:** the passages from rounds with a missed planted answer, more than one try, answer shown or skipped, listed by document and page, worst first, each opening the viewer at the highlight.
 - **Written by the model** under the report prompt: strengths and weaknesses grouped into topics it forms from the questions, and one sentence per reading item. It cannot change a number.
-- Under five rounds: the numbers and a plain statement that there is too little to conclude from; no strengths or weaknesses.
+- Under five judged rounds (rounds with a verdict; built this way in sprint 6): the numbers and a plain statement that there is too little to conclude from; no strengths or weaknesses, and the model is not called.
+- The numbers and the reading list appear at once. The prose is written unasked the first time a long enough closed session is opened, and again on "Write again"; a failed writing keeps the previous prose.
+- "Worst first" is a score: 3 for a missed planted answer, 3 for answer shown, 2 for skipped, 1 for each try after the first; ties go by document and page.
 - Disputed rounds are listed on their own with the question, the passage and the student's text.
 - The report prompt controls tone, language, audience and emphasis. The default language is the one the student asked in.
 
@@ -247,7 +251,7 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 - On the twelve answerable questions from the citation prototype, with the reading length at 8,192, the search step puts the right paragraph in what is sent.
 - A planted answer's citation is identical to the citation of the correct answer it was made from.
 - An edited Q&A prompt never appears in a planting, checking or grading call.
-- The export loads with the Hugging Face `datasets` JSON loader and its `messages` strictly alternate.
+- The export loads with the Hugging Face `datasets` JSON loader and its `messages` strictly alternate (met in sprint 6, on `datasets` 4).
 - The numbers in a regenerated report are identical to the first.
 
 ## Risks to check during the build
@@ -255,12 +259,15 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 - **The default model is untested.** DeepSeek V4 Flash was not part of the prototype, and the copy on the owner's machine is 86 GB, beyond a typical student laptop. Only gemma4 (8B) is proven on this pipeline; a 2B model failed it. Since sprint 5 gemma4 is the default and the only suggested download.
 - **The student's prompt can break answers.** It is appended to the fixed answer prompt and can ask for anything, including ignoring the document. The support check still guards the citation, but nothing else limits it. One live check: "Answer in Portuguese, in one sentence" produced a Portuguese answer with the right citation.
 - **Key points stay in the document's language** even when the student's prompt changes the answer's language, because the prompt does not reach the key-points call. Paraphrases are accepted in any language, so this is cosmetic.
+- **Live citations are not fully stable.** In sprint 6, with the pipeline and its prompts unchanged, one of the sixteen live questions (the BLEU score, whose answer sits in a table and in the prose) ended as "unreliable" in two of four runs: the support check rejected a right answer twice. The failure is the safe one, since the student is told nothing reliable was found, but it had passed in every earlier run.
 - **Live grading is not fully stable.** In sprint 5 one of four runs of the nine grading cases rejected a correct paraphrase that added true outside facts; the grading prompt was unchanged.
 - **A remote Ollama address is untested.** The address and key are sent correctly to a fake, but no live run has pointed the app at another computer or at ollama.com directly; the cloud test went through the local Ollama.
 - **Container to host Ollama** is untested on all three systems. On Linux, Ollama listens on the loopback address only by default, so it likely needs a changed Ollama setting, which exposes Ollama to the local network.
 - **Ollama Cloud:** tested in sprint 5 with glm-5.3:cloud through the local Ollama. The reply shape is not enforced there (confirmed): replies sometimes came wrapped in a Markdown code fence, which the provider now accepts. The reading length is not enforced either: a prompt far over it was answered instead of refused, so on a cloud model only the app's own estimate guards against an oversized prompt. With the fence fix the sixteen citation questions, the planting test and the nine grading cases passed. Speed varied widely between runs. Embeddings there are unverified. The cloud route sends the student's documents off their machine, and the off-machine notice does not appear for it, because the address is still the local Ollama.
 - **The truncation flag is undocumented.** It was read from Ollama's source and proven on 0.40.2 only.
 - **Omission plants** have not been produced reliably.
+- **The report's prose is unchecked.** Code fixes the numbers, the reading list and the count of reading notes, but nothing checks what the sentences claim. In sprint 6 live runs gemma4 once called a doubted correct answer a judgment of the student's "own answer" (the prompt now explains the verdict) and once put a JSON fragment inside a strength. The reading notes did not give the answer away in four runs; nothing in code prevents it.
+- **A long session's report may not fit the reading length.** Every question and every reading passage is sent; an oversized report is refused with the usual message, not shortened.
 - **The own-words threshold** has no tested default: 50% was chosen without real paraphrases, because usability session 1 has not been held.
 - **The hint question could give the answer away.** The grading prompt forbids it and nine live cases did not, but nothing in code checks it.
 - **The search step** is unprototyped, including the bundled embedding model's size, speed and quality.

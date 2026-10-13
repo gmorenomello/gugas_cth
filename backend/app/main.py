@@ -12,6 +12,7 @@ from app.documents.routes import documents_router
 from app.providers.base import MINIMUM_VERSION, Provider, ProviderUnreachable, meets_minimum
 from app.providers.fake import ScriptedProvider
 from app.providers.ollama import OllamaProvider
+from app.report import report_router
 from app.rounds.routes import fit, rounds_router
 from app.settings import Settings, installed_models, load, same_model, settings_router
 from app.storage import Storage
@@ -55,6 +56,7 @@ def create_app(
     app.include_router(documents_router(storage, lambda db, id: fit(db, id, settings), settings))
     app.include_router(rounds_router(storage, provider, settings))
     app.include_router(settings_router(storage, provider, settings, defaults))
+    app.include_router(report_router(storage, provider, settings))
 
     @app.exception_handler(sqlite3.OperationalError)
     def cannot_save(request, error):

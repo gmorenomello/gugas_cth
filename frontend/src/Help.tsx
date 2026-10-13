@@ -54,6 +54,12 @@ export function Help({ getLog }: Pick<Api, "getLog">) {
           <li><strong>abandoned:</strong> the session was closed before the round was finished.</li>
         </ul>
       </Part>
+      <Part title="When a session is closed">
+        Closing is final. The session then shows a report: how you judged the answers, how the writing went, and
+        the passages worth reading again. From five judged answers on it also names strengths and weaknesses, which
+        the model writes; the numbers are counted by the app. Export saves the session as a file that says which
+        answers were planted.
+      </Part>
       <Part title="Keyboard">
         Ctrl or Cmd with Enter asks a question or checks what you wrote. Keys 1 to 4 choose a verdict and Enter
         confirms it.

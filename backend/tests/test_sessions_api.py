@@ -197,3 +197,7 @@ def test_sessions_made_by_the_previous_version_still_open_after_an_upgrade(tmp_p
     assert client.get("/api/sessions").json()[0]["name"] == "old notes"
     assert client.get("/api/sessions/1").json()["closed"] is False
     assert [r["question"] for r in client.get("/api/sessions/1/rounds").json()] == ["q"]
+    # and it can still be closed, exported and reported on
+    client.post("/api/sessions/1/close")
+    assert json.loads(client.get("/api/sessions/1/export").text)["rounds"][0]["key_points"] == []
+    assert client.get("/api/sessions/1/report").json()["numbers"]["session"]["abandoned"] == 1

@@ -15,9 +15,12 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.providers.base import DownloadFailed, Provider, ProviderUnreachable
-from app.rounds.pipeline import ANSWER_PROMPT_DEFAULT, ANSWER_PROMPT_FIXED
+from app.rounds.pipeline import ANSWER_PROMPT_DEFAULT, ANSWER_PROMPT_FIXED, PROMPTS
 from app.storage import Storage
 
+REPORT_PROMPT_FIXED = (PROMPTS / "report_fixed.md").read_text().strip()
+REPORT_PROMPT_DEFAULT = (PROMPTS / "report.md").read_text().strip()
+PROMPT_DEFAULTS = {"answer_prompt": ANSWER_PROMPT_DEFAULT, "report_prompt": REPORT_PROMPT_DEFAULT}
 PROMPT_LIMIT = 2000  # characters
 SHIPPED_MODELS = json.loads((Path(__file__).parent / "models.json").read_text())
 THIS_MACHINE = ("localhost", "127.0.0.1", "::1", "host.docker.internal")
@@ -31,6 +34,7 @@ class Settings:
     # a try with a larger percentage of copied words is rejected
     own_words_threshold: int = 50
     answer_prompt: str = ""  # the student's part of the answer prompt; empty means the default
+    report_prompt: str = ""  # the same for the report; read when a report is written
     address: str = "http://localhost:11434"
     api_key: str = ""
 
@@ -41,6 +45,7 @@ class Changes(BaseModel):
     share_correct: int | None = Field(None, ge=0, le=100, multiple_of=5)
     own_words_threshold: int | None = Field(None, ge=0, le=100)
     answer_prompt: str | None = Field(None, max_length=PROMPT_LIMIT)
+    report_prompt: str | None = Field(None, max_length=PROMPT_LIMIT)
     address: str | None = Field(None, pattern=r"^https?://[^\s/]+\S*$", max_length=500)
     api_key: str | None = Field(None, max_length=500)
 
@@ -95,6 +100,9 @@ def settings_router(
             "answer_prompt": settings.answer_prompt or ANSWER_PROMPT_DEFAULT,
             "answer_prompt_default": ANSWER_PROMPT_DEFAULT,
             "answer_prompt_fixed": ANSWER_PROMPT_FIXED,
+            "report_prompt": settings.report_prompt or REPORT_PROMPT_DEFAULT,
+            "report_prompt_default": REPORT_PROMPT_DEFAULT,
+            "report_prompt_fixed": REPORT_PROMPT_FIXED,
             "prompt_limit": PROMPT_LIMIT,
             "off_machine": off_machine(settings.address),
         }
@@ -111,9 +119,10 @@ def settings_router(
     @router.put("/settings")
     def change_settings(changes: Changes):
         values = changes.model_dump(exclude_none=True)
-        prompt = values.get("answer_prompt", "").strip()
-        if "answer_prompt" in values:
-            values["answer_prompt"] = "" if prompt == ANSWER_PROMPT_DEFAULT else prompt
+        for name, default in PROMPT_DEFAULTS.items():
+            if name in values:  # the default is stored as "no prompt of the student's own"
+                prompt = values[name].strip()
+                values[name] = "" if prompt == default else prompt
         with storage.connect() as db:
             db.executemany(
                 "INSERT OR REPLACE INTO setting VALUES (?, ?)",

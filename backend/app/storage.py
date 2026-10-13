@@ -92,6 +92,16 @@ MIGRATIONS = [
     ALTER TABLE session ADD COLUMN app_version TEXT NOT NULL DEFAULT '';
     CREATE TABLE setting (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     """,
+    # Only the prose is stored: the report's numbers are computed from the rounds every time.
+    """
+    CREATE TABLE report (
+        session_id INTEGER PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
+        prose TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        model TEXT NOT NULL,
+        written_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

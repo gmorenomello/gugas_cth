@@ -11,7 +11,7 @@ type Props = {
   onClose: () => void;
 };
 
-const EDITABLE = ["model", "reading_length", "share_correct", "own_words_threshold", "answer_prompt", "address", "api_key"] as const;
+const EDITABLE = ["model", "reading_length", "share_correct", "own_words_threshold", "answer_prompt", "report_prompt", "address", "api_key"] as const;
 const count = (n: number) => n.toLocaleString("en-US");
 const NEW_SESSIONS = "Applies to new sessions. Sessions already started keep what they had.";
 
@@ -23,6 +23,46 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       </Typography>
       {children}
     </Stack>
+  );
+}
+
+type PromptProps = {
+  label: string;
+  value: string;
+  standard: string; // the default the box can be restored to
+  fixed: string; // what the system always adds, shown read-only
+  limit: number;
+  about: string;
+  reach: string;
+  onChange: (value: string) => void;
+};
+
+function PromptBox({ label, value, standard, fixed, limit, about, reach, onChange }: PromptProps) {
+  return (
+    <>
+      <TextField
+        label={label}
+        multiline
+        minRows={3}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        slotProps={{ htmlInput: { maxLength: limit } }}
+        helperText={`${count(value.length)} of ${count(limit)} characters. ${about}`}
+      />
+      <Box>
+        <Button size="small" aria-label={`Restore default: ${label}`} disabled={value === standard} onClick={() => onChange(standard)}>
+          Restore default
+        </Button>
+      </Box>
+      <Fold summary="What the system always adds">
+        <Typography variant="body2" color="text.secondary" gutterBottom>
+          This part comes first and cannot be changed. {reach}
+        </Typography>
+        <Typography variant="body2" component="pre" sx={{ whiteSpace: "pre-wrap", fontFamily: "monospace", m: 0 }}>
+          {fixed}
+        </Typography>
+      </Fold>
+    </>
   );
 }
 
@@ -159,33 +199,26 @@ export function Settings({ api, onClose }: Props) {
       </Section>
 
       <Section title="Prompts">
-        <TextField
+        <PromptBox
           label="How answers are written"
-          multiline
-          minRows={3}
           value={form.answer_prompt}
-          onChange={(event) => set({ answer_prompt: event.target.value })}
-          slotProps={{ htmlInput: { maxLength: form.prompt_limit } }}
-          helperText={`${count(form.answer_prompt.length)} of ${count(form.prompt_limit)} characters. Tone, length and language of the answers. An empty box means the default. ${NEW_SESSIONS}`}
+          standard={form.answer_prompt_default}
+          fixed={form.answer_prompt_fixed}
+          limit={form.prompt_limit}
+          about={`Tone, length and language of the answers. An empty box means the default. ${NEW_SESSIONS}`}
+          reach="Your text above is used only to write the answer; it never reaches the steps that plant, check or grade."
+          onChange={(answer_prompt) => set({ answer_prompt })}
         />
-        <Box>
-          <Button
-            size="small"
-            disabled={form.answer_prompt === form.answer_prompt_default}
-            onClick={() => set({ answer_prompt: form.answer_prompt_default })}
-          >
-            Restore default
-          </Button>
-        </Box>
-        <Fold summary="What the system always adds">
-          <Typography variant="body2" color="text.secondary" gutterBottom>
-            This part comes first and cannot be changed. Your text above is used only to write the answer; it never
-            reaches the steps that plant, check or grade.
-          </Typography>
-          <Typography variant="body2" component="pre" sx={{ whiteSpace: "pre-wrap", fontFamily: "monospace", m: 0 }}>
-            {form.answer_prompt_fixed}
-          </Typography>
-        </Fold>
+        <PromptBox
+          label="How the report is written"
+          value={form.report_prompt}
+          standard={form.report_prompt_default}
+          fixed={form.report_prompt_fixed}
+          limit={form.prompt_limit}
+          about="Tone, language, audience and emphasis of the report. An empty box means the default. Used the next time a report is written, also for sessions already closed."
+          reach="Your text above is used only to write the report's strengths, weaknesses and reading notes; it cannot change a number."
+          onChange={(report_prompt) => set({ report_prompt })}
+        />
       </Section>
 
       <Stack spacing={2}>
@@ -215,7 +248,7 @@ export function Settings({ api, onClose }: Props) {
         onConfirm={reset}
         onCancel={() => setResetting(false)}
       >
-        Every setting goes back to its default, including your prompt. Your sessions are not touched.
+        Every setting goes back to its default, including your prompts. Your sessions are not touched.
       </Confirm>
     </Stack>
   );

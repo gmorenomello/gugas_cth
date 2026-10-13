@@ -1,11 +1,12 @@
 import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, type Passage, type Round, type Session } from "./api";
 import { DocumentViewer, type View } from "./DocumentViewer";
 import { INTRODUCTION } from "./Help";
 import { failureMessage, uncitableMessage } from "./messages";
 import { PdfPage } from "./PdfPage";
+import { Report } from "./Report";
 import { RoundPanel } from "./RoundPanel";
 import { Confirm } from "./ui";
 
@@ -28,6 +29,7 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
   const [asking, setAsking] = useState<"close" | "delete" | null>(null);
   const [failed, setFailed] = useState(false);
   const [introduce, setIntroduce] = useState(() => !introduced());
+  const viewer = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     // read again when settings were saved: the reading length decides whether the documents fit
@@ -95,7 +97,13 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
           {rounds.length === 1 ? "1 round" : `${rounds.length} rounds`}
         </Typography>
-        {!session.closed && <Button onClick={() => setAsking("close")}>Close session</Button>}
+        {session.closed ? (
+          <Button component="a" href={api.exportUrl(sessionId)} download title="This session as a Hugging Face chat file">
+            Export
+          </Button>
+        ) : (
+          <Button onClick={() => setAsking("close")}>Close session</Button>
+        )}
         <Button color="error" onClick={() => setAsking("delete")}>
           Delete
         </Button>
@@ -114,9 +122,22 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
         </Alert>
       )}
       {session.closed ? (
-        <Alert severity="info" icon={false}>
-          This session is closed. You can read every round and its passage, but not add to it.
-        </Alert>
+        <>
+          <Alert severity="info" icon={false}>
+            This session is closed. You can read every round and its passage, but not add to it. Export saves it as
+            a file, including which answers were planted.
+          </Alert>
+          <Report
+            sessionId={sessionId}
+            getReport={api.getReport}
+            writeReport={api.writeReport}
+            reportUrl={api.reportUrl}
+            onShowPassage={(passage) => {
+              showPassage(passage);
+              viewer.current?.scrollIntoView({ behavior: "smooth" });
+            }}
+          />
+        </>
       ) : (
         <>
           {introduce && (
@@ -141,7 +162,7 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
           )}
         </>
       )}
-      <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 380px" } }}>
+      <Box ref={viewer} sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 380px" } }}>
         <DocumentViewer
           documents={documents}
           view={view}

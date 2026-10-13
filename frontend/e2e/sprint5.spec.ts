@@ -82,7 +82,7 @@ test("settings and help open over the page, and a changed prompt is kept", async
   const prompt = settings.getByRole("textbox", { name: "How answers are written" });
   const original = await prompt.inputValue();
   await prompt.fill("Answer in one short sentence.");
-  await settings.getByText("What the system always adds").click();
+  await settings.getByText("What the system always adds").first().click();
   await expect(settings.getByText(/using ONLY the document/)).toBeVisible();
   await page.screenshot({ path: "test-results/sprint5-settings.png", fullPage: true });
   await noProblems(page);
@@ -93,7 +93,7 @@ test("settings and help open over the page, and a changed prompt is kept", async
   await page.reload();
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(prompt).toHaveValue("Answer in one short sentence.");
-  await settings.getByRole("button", { name: "Restore default" }).click();
+  await settings.getByRole("button", { name: "Restore default: How answers are written" }).click();
   await expect(prompt).toHaveValue(original);
   await settings.getByRole("button", { name: "Save" }).click();
   await expect(settings.getByText("Saved.")).toBeVisible();

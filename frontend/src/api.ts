@@ -81,21 +81,54 @@ export type Settings = {
   share_correct: number;
   own_words_threshold: number;
   answer_prompt: string;
+  report_prompt: string;
   address: string;
   api_key: string;
   // the rest describes the settings and is not sent back
   answer_prompt_default: string;
   answer_prompt_fixed: string;
+  report_prompt_default: string;
+  report_prompt_fixed: string;
   prompt_limit: number;
   off_machine: boolean;
 };
 export type SettingsChanges = Partial<
-  Pick<Settings, "model" | "reading_length" | "share_correct" | "own_words_threshold" | "answer_prompt" | "address" | "api_key">
+  Pick<Settings, "model" | "reading_length" | "share_correct" | "own_words_threshold" | "answer_prompt" | "report_prompt" | "address" | "api_key">
 >;
 export type InstalledModel = { name: string; size?: number; context_length?: number; small: boolean };
 export type ShippedModel = { name: string; label: string; size: string; note: string };
 export type Models = { installed: InstalledModel[]; shipped: ShippedModel[] };
 export type Download = { status: string; percent: number | null };
+type CaughtMissed = { caught: number; missed: number };
+/** A round that went badly, with the passages worth reading again. */
+export type ReadingItem = { round_id: number; question: string; reasons: string[]; passages: Passage[] };
+export type DisputedRound = { round_id: number; question: string; passages: Passage[]; text: string };
+export type Report = {
+  // computed by code from the session's record; the same every time
+  numbers: {
+    judging: {
+      planted_caught: number;
+      planted_missed: number;
+      correct_confirmed: number;
+      correct_doubted: number;
+      errors: CaughtMissed;
+      omissions: CaughtMissed;
+      kind_matched: number;
+    };
+    writing: Record<"first_try" | "second_try" | "third_try" | "answer_shown" | "skipped" | "disputed", number>;
+    session: Record<
+      "rounds" | "completed" | "judged" | "planted" | "correct" | "not_covered" | "not_found" | "unreliable" | "abandoned",
+      number
+    >;
+  };
+  reading: ReadingItem[];
+  disputed: DisputedRound[];
+  enough: boolean; // enough judged rounds for strengths and weaknesses to be written
+  min_rounds: number;
+  // written by the model; reading has one note per reading item
+  prose: { strengths: string[]; weaknesses: string[]; reading: string[] } | null;
+  written_at: string | null;
+};
 
 /** Thrown when the service could not write to its disk (HTTP 507). */
 export class CannotSave extends Error {}
@@ -188,6 +221,16 @@ export const api = {
   async deleteSession(id: number) {
     const response = await fetch(`/api/sessions/${id}`, { method: "DELETE" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  },
+  /** The session as a Hugging Face chat file. Only a closed session has one. */
+  exportUrl: (id: number) => `/api/sessions/${id}/export`,
+  reportUrl: (id: number) => `/api/sessions/${id}/report.md`,
+  getReport: (id: number) => fetch(`/api/sessions/${id}/report`).then(json<Report>),
+  /** Has the model write the report's prose, again if it exists. A failed call comes back as a failure. */
+  async writeReport(id: number): Promise<Report | AskFailure> {
+    const response = await fetch(`/api/sessions/${id}/report`, { method: "POST" });
+    if (response.status === 502 || response.status === 507) return (await response.json()).detail;
+    return json<Report>(response);
   },
   getConnection: () => fetch("/api/connection").then(json<Connection>),
   getSettings: () => fetch("/api/settings").then(json<Settings>),

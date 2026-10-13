@@ -10,6 +10,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "datasets>=5.1.0",
     "pytest>=8",
     "reportlab>=5.0.1",
     "ruff>=0.6",

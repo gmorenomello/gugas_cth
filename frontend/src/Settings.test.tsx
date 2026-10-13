@@ -15,6 +15,9 @@ const values: Values = {
   api_key: "",
   answer_prompt_default: "Answer in one or two sentences.",
   answer_prompt_fixed: "You answer using ONLY the document.",
+  report_prompt: "Be direct and encouraging.",
+  report_prompt_default: "Be direct and encouraging.",
+  report_prompt_fixed: "You write the end-of-session report.",
   prompt_limit: 2000,
   off_machine: false,
 };
@@ -85,7 +88,7 @@ test("the prompt shows what the system always adds, has a limit, and can be rest
   expect(prompt).toHaveValue("Like a pirate.");
   expect(prompt).toHaveAttribute("maxlength", "2000");
   expect(screen.getByText("You answer using ONLY the document.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Restore default" }));
+  await user.click(screen.getByRole("button", { name: "Restore default: How answers are written" }));
   expect(prompt).toHaveValue("Answer in one or two sentences.");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(api.saveSettings).toHaveBeenCalledWith({ answer_prompt: "Answer in one or two sentences." });
@@ -171,4 +174,16 @@ test("a failed download says what to check and can be retried", async () => {
 test("says what to do when no model is installed", async () => {
   showModels(undefined, { installed: [], shipped: models.shipped });
   expect(await screen.findByText(/No model is installed in Ollama yet/)).toBeInTheDocument();
+});
+
+test("the report prompt has its own box, says when it applies, and can be restored", async () => {
+  const { api, user } = show({ report_prompt: "Write in French." });
+  const prompt = await screen.findByRole("textbox", { name: "How the report is written" });
+  expect(prompt).toHaveValue("Write in French.");
+  expect(screen.getByText(/Used the next time a report is written/)).toBeInTheDocument();
+  expect(screen.getByText("You write the end-of-session report.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Restore default: How the report is written" }));
+  expect(prompt).toHaveValue("Be direct and encouraging.");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(api.saveSettings).toHaveBeenCalledWith({ report_prompt: "Be direct and encouraging." });
 });
