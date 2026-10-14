@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Passage, type Round, type Session } from "./api";
 import { DocumentViewer, type View } from "./DocumentViewer";
 import { INTRODUCTION } from "./Help";
-import { failureMessage, uncitableMessage } from "./messages";
+import { searchMessage, uncitableMessage } from "./messages";
 import { PdfPage } from "./PdfPage";
 import { Report } from "./Report";
 import { RoundPanel } from "./RoundPanel";
@@ -61,6 +61,8 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
     .filter((document) => document.uncitable_pages.length > 0)
     .map((document) => uncitableMessage(document.name, document.uncitable_pages));
   const unfinished = rounds.filter((round) => round.outcome === null).length;
+  const last = rounds.at(-1);
+  const switched = last !== undefined && last.mode !== (session.fits ? "full text" : "search");
 
   async function confirmed() {
     const action = asking;
@@ -93,7 +95,11 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
         <Typography variant="h5" component="h2">
           {session.name}
         </Typography>
-        {session.closed ? <Chip size="small" variant="outlined" label="Closed" /> : session.fits && <Chip size="small" label="Reading full text" />}
+        {session.closed ? (
+          <Chip size="small" variant="outlined" label="Closed" />
+        ) : (
+          <Chip size="small" label={session.fits ? "Reading full text" : "Searching"} />
+        )}
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
           {rounds.length === 1 ? "1 round" : `${rounds.length} rounds`}
         </Typography>
@@ -155,11 +161,14 @@ export function SessionView({ sessionId, revision, onLeave }: Props) {
           <Alert severity="info" icon={false}>
             Some answers are deliberately wrong. Check each one against the highlighted passage before you judge it.
           </Alert>
-          {!session.fits && (
+          {switched && (
             <Alert severity="warning">
-              {failureMessage({ error: "too_long", needed: session.tokens_needed, reading_length: session.reading_length })}
+              {session.fits
+                ? "Since your last question this session reads the full text again, because the model or the reading length changed."
+                : "Since your last question this session searches your documents instead of reading them in full, because the model or the reading length changed."}
             </Alert>
           )}
+          {!session.fits && <Alert severity="info">{searchMessage(session.tokens_needed, session.reading_length)}</Alert>}
         </>
       )}
       <Box ref={viewer} sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) 380px" } }}>

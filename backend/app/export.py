@@ -7,7 +7,7 @@ from app.rounds.verdict import feedback
 
 NO_ANSWER = {
     "not covered": "Your documents do not answer this question.",
-    "not found": "Nothing in your documents was found for this question.",
+    "not found": "I could not find this in the parts of your documents I searched.",
     "unreliable": "I could not find this reliably in your documents.",
 }
 # The two buttons that end a paraphrase early, as the line the student would have typed.

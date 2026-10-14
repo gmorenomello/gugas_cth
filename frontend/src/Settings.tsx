@@ -161,7 +161,7 @@ export function Settings({ api, onClose }: Props) {
             onChange={(event) => set({ reading_length: number(event.target.value) })}
             slotProps={{ htmlInput: { min: 2048, step: 1024 } }}
             helperText={
-              "How many tokens the model reads at once. Your documents must fit in it. A larger value needs more memory. " +
+              "How many tokens the model reads at once. Documents longer than this are searched instead of read in full. A larger value needs more memory. " +
               (chosen?.context_length ? `${chosen.name} can read up to ${count(chosen.context_length)} tokens.` : "")
             }
           />

@@ -45,6 +45,7 @@ type Phase =
 
 const SLOW_AFTER_MS = 20_000;
 const STATUS: Record<AskStatus, string> = {
+  searching: "Searching your documents for the parts that match…",
   finding: "Finding the passage…",
   checking: "Checking that the passage supports the answer…",
   preparing: "Preparing the answer…",
@@ -247,6 +248,12 @@ function ShownRound({ round, onShowPassage, onConfirm, onTry, onEnd, onNext }: S
       </Typography>
       {round.outcome === "not covered" && (
         <Alert severity="info">Your documents do not cover this. Try another question.</Alert>
+      )}
+      {round.outcome === "not found" && (
+        <Alert severity="info">
+          I could not find this in the parts of your documents I searched. Try asking it another way, or raise the
+          reading length in Settings so more is read at once.
+        </Alert>
       )}
       {round.outcome === "unreliable" && (
         <Alert severity="warning">

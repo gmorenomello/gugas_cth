@@ -31,12 +31,14 @@ export type Outcome =
   | "not found"
   | "unreliable"
   | "abandoned";
+export type Mode = "full text" | "search";
 export type Try = { text: string; feedback: string };
 export type KeyPoint = { text: string; label: "covered" | "missing" | "contradicted" | null };
 export type Verdict = "correct" | "wrong" | "incomplete" | "irrelevant";
 export type Round = {
   id: number;
   question: string;
+  mode: Mode;
   answer: string | null;
   outcome: Outcome | null;
   // The three below stay null until the student has judged the answer.
@@ -49,7 +51,7 @@ export type Round = {
   key_points: KeyPoint[] | null;
   citation: Passage[];
 };
-export type AskStatus = "finding" | "checking" | "preparing";
+export type AskStatus = "searching" | "finding" | "checking" | "preparing";
 export type AskFailure =
   | { error: "unreachable" | "unusable_reply" | "cannot_save" }
   | { error: "model_missing"; model: string }

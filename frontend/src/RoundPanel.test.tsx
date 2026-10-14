@@ -16,6 +16,7 @@ const passage: Passage = {
 const answered: Round = {
   id: 1,
   question: "How long do cats sleep?",
+  mode: "full text",
   answer: "Sixteen hours.",
   outcome: null,
   verdict: null,
@@ -80,6 +81,8 @@ test("asking shows each step, then the answer with its citation, and shows the f
   await user.click(screen.getByRole("button", { name: "Ask" }));
   wait.status("finding");
   expect(screen.getByRole("status")).toHaveTextContent("Finding the passage");
+  wait.status("searching");
+  expect(screen.getByRole("status")).toHaveTextContent("Searching your documents");
   wait.status("checking");
   expect(screen.getByRole("status")).toHaveTextContent("Checking that the passage supports the answer");
   await wait.finish({ round: answered });
@@ -165,6 +168,7 @@ test("a verdict that could not be saved says so and keeps the choice", async () 
 test.each([
   ["not covered" as const, /Your documents do not cover this/],
   ["unreliable" as const, /could not find this reliably/],
+  ["not found" as const, /could not find this in the parts of your documents I searched/],
 ])("a question that ends as %s says so plainly", async (outcome, message) => {
   const round = { ...answered, answer: null, citation: [], outcome };
   const { user } = show(async () => ({ round }));

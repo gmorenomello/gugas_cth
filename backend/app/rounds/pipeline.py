@@ -6,7 +6,7 @@ returns is trusted as a line number until it is checked against the stored lines
 """
 
 import random
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -94,7 +94,7 @@ class TooLong(Exception):
         self.reading_length = reading_length
 
 
-def numbered(lines: list[NumberedLine]) -> str:
+def numbered(lines: Sequence[NumberedLine]) -> str:
     return "\n".join(f"[{line.number}] {line.text}" for line in lines)
 
 
@@ -111,19 +111,22 @@ def answer_question(
     *,
     share_correct: int,
     answer_prompt: str = "",
+    next_lines: list[NumberedLine] | None = None,
     draw: Callable[[], float] = random.random,
 ) -> Generator[str, None, Answered]:
     """Yields "finding", "checking" and "preparing" as each step starts; returns the result.
 
     share_correct is the percentage of answers served correct. Planting has no status of its
     own, so the status line cannot give a planted answer away. answer_prompt is the student's
-    own wording instructions; it reaches the answer call and no other.
+    own wording instructions; it reaches the answer call and no other. next_lines is given in
+    search mode only: the next paragraphs, sent once if the answer cites nothing, after which
+    the outcome is "not found" rather than "not covered".
     """
     answer_instructions = f"{ANSWER_PROMPT_FIXED}\n{answer_prompt or ANSWER_PROMPT_DEFAULT}"
     needed = tokens_needed(lines)
     if needed > reading_length:
         raise TooLong(needed, reading_length)
-    text_of = {line.number: line.text for line in lines}
+    no_lines = "not covered" if next_lines is None else "not found"
 
     def call(system: str, user: str, schema: dict) -> dict:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -149,27 +152,32 @@ def answer_question(
                 return planted, retries
         return None, 1
 
-    answer_retries = 0
-    for attempt in range(2):
+    answer_retries = attempt = 0
+    while True:
         yield "finding"
+        text_of = {line.number: line.text for line in lines}
         asked = f"DOCUMENT:\n{numbered(lines)}\n\nQUESTION: {question}"
         try:
             (answer, cited), retries = retried(
-                lambda asked=asked: _valid_answer(
+                lambda asked=asked, text_of=text_of: _valid_answer(
                     call(answer_instructions, asked, ANSWER_SCHEMA), text_of
                 )
             )
         except PromptTooLong as error:
             raise TooLong(needed, reading_length) from error
-        answer_retries += attempt + retries
+        answer_retries += retries
+        if not cited and next_lines:
+            lines, next_lines, answer_retries = next_lines, [], answer_retries + 1
+            continue
         if not cited:
-            return Answered("not covered", answer, [], answer_retries, 0)
+            return Answered(no_lines, answer, [], answer_retries, 0)
         yield "checking"
         passage = "\n".join(text_of[number] for number in cited)
         if call(SUPPORT_PROMPT, case(answer, passage), SUPPORT_SCHEMA).get("supported") is True:
             break
-    else:
-        return Answered("unreliable", answer, cited, answer_retries, 1)
+        if attempt == 1:
+            return Answered("unreliable", answer, cited, answer_retries, 1)
+        attempt, answer_retries = 1, answer_retries + 1
 
     yield "preparing"
     key_points, _ = retried(

@@ -112,11 +112,13 @@ test("shows each document being prepared, then what the session needs, then open
   expect(onOpen).toHaveBeenCalledWith(3);
 });
 
-test("says so when the documents are too long for the reading length", async () => {
+test("says the session will search when the documents are too long for the reading length", async () => {
   const { user } = show({ session: { ...session, tokens_needed: 27000, fits: false }, refused: [] });
   await choose(user, pdf("a.pdf"));
   await user.click(screen.getByRole("button", { name: "Start session" }));
-  expect(await screen.findByText(/about 27,000 tokens.*reading length is 8,192.*Settings/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/about 27,000 tokens.*more than the reading length of 8,192.*searches.*Settings/),
+  ).toBeInTheDocument();
 });
 
 test("when every file is refused, says why for each and lets the student choose again", async () => {

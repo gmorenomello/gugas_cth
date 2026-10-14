@@ -15,10 +15,16 @@ UNSUPPORTED = {"supported": False}
 KEY_POINTS = {"key_points": ["A cat sleeps sixteen hours."]}
 
 
-def run(*replies, lines=LINES, reading_length=8192):
+def run(*replies, lines=LINES, reading_length=8192, next_lines=None):
     provider = FakeProvider(version="0.40.2", replies=list(replies))
     steps = answer_question(
-        provider, "any-model", reading_length, lines, "How long do cats sleep?", share_correct=100
+        provider,
+        "any-model",
+        reading_length,
+        lines,
+        "How long do cats sleep?",
+        share_correct=100,
+        next_lines=next_lines,
     )
     statuses = []
     try:
@@ -118,3 +124,31 @@ def test_stray_control_characters_in_the_answer_are_removed():
         {"answer": "Adam with \x08eta = 0.9\nand so on.", "lines": [2]}, SUPPORTED, KEY_POINTS
     )
     assert result.answer == "Adam with eta = 0.9 and so on."
+
+
+def test_in_search_mode_an_empty_citation_tries_the_next_paragraphs_once():
+    first, second = LINES[:1], LINES[1:]
+    result, statuses, provider = run(
+        {"answer": "Not here.", "lines": []}, GOOD, SUPPORTED, KEY_POINTS,
+        lines=first, next_lines=second,
+    )  # fmt: skip
+    assert (result.outcome, result.cited, result.answer_retries) == (None, [2], 1)
+    assert statuses == ["finding", "finding", "checking", "preparing"]
+    asked_first, asked_again = (call["messages"][-1]["content"] for call in provider.calls[:2])
+    assert "[2]" not in asked_first and "[1]" not in asked_again and "[2]" in asked_again
+
+
+def test_in_search_mode_a_line_not_sent_cannot_be_cited():
+    result, _, _ = run(
+        {"answer": "Sixteen.", "lines": [2]}, {"answer": "Sixteen.", "lines": [1]},
+        lines=LINES[:1], next_lines=LINES[1:],
+    )  # fmt: skip
+    assert (result.outcome, result.cited) == ("not found", [])
+
+
+def test_in_search_mode_nothing_found_twice_is_not_found():
+    result, _, provider = run(
+        {"answer": "No.", "lines": []}, {"answer": "No.", "lines": []},
+        lines=LINES[:1], next_lines=LINES[1:],
+    )  # fmt: skip
+    assert (result.outcome, len(provider.calls)) == ("not found", 2)

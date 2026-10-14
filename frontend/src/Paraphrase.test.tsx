@@ -8,6 +8,7 @@ import { RoundPanel } from "./RoundPanel";
 const writing: Round = {
   id: 7,
   question: "How long do cats sleep?",
+  mode: "full text",
   answer: "Six hours.",
   outcome: null,
   verdict: "wrong",

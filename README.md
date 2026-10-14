@@ -4,7 +4,7 @@ A self-study tool that trains critical reading. You upload PDFs and ask question
 
 It runs on your own computer, for one student at a time. The language model runs locally through [Ollama](https://ollama.com), so by default nothing leaves the machine.
 
-**Status: work in progress, version 0.6.0.** Seven of nine planned sprints are built. The round, the report and the export work end to end; support for long documents and an easy install do not exist yet. See [What is missing](#what-is-missing) before relying on it.
+**Status: work in progress, version 0.7.0.** Eight of nine planned sprints are built. The round, long documents, the report and the export work end to end; an easy install does not exist yet. See [What is missing](#what-is-missing) before relying on it.
 
 ## Contents
 
@@ -41,6 +41,7 @@ A round ends with one of these outcomes:
 | skipped | You asked to see the answer. |
 | disputed | You disagreed with the feedback on what you wrote; your text is kept. |
 | not covered | Your documents do not answer the question. |
+| not found | The parts searched did not answer it (long documents only); the rest may. |
 | unreliable | No answer could be tied reliably to a passage. |
 | abandoned | The session was closed before the round was finished. |
 
@@ -118,7 +119,7 @@ Open the address `npm run dev` prints. This copy stores its data in `backend/dat
 
 ## Using it
 
-1. **Start a session.** On the home screen press "New session" and drop one or more PDFs. The name comes from the first document and can be edited. Under "Advanced" you can change the share of correct answers for this session. Files that cannot be used are refused with a reason; then press "Open session". The set of documents is fixed once the session starts.
+1. **Start a session.** On the home screen press "New session" and drop one or more PDFs. The name comes from the first document and can be edited. Under "Advanced" you can change the share of correct answers for this session. Files that cannot be used are refused with a reason; then press "Open session". The set of documents is fixed once the session starts. If the documents do not fit the reading length, the session says so and searches them (see [Limitations](#limitations)); the label beside the session name reads "Reading full text" or "Searching".
 2. **Ask, judge, write.** The document is on the left and the round on the right, one step at a time. Clicking a citation moves the viewer to the right document and page and highlights the passage.
 3. **Leave and come back.** A session can be left at any time and resumed from the home screen. Several can be open.
 4. **Close.** "Close session" is final. A closed session becomes a read-only replay, in which everything is revealed, including which answers were planted. Rounds left unfinished are recorded as abandoned.
@@ -163,7 +164,6 @@ The answer prompt changes only the wording of answers. It is sent to the answeri
 
 Planned and not built:
 
-- **Long documents** (sprint 7). There is no search step, so a session's documents must fit the reading length in full. If they do not, the question is refused with a message asking you to raise the reading length or use shorter documents.
 - **Install for students** (sprint 8). No prebuilt image, no Windows or Linux launcher, no signed macOS launcher. Today the app is built from source.
 - **A model per job.** One model does everything; using a different one for answering, checking and grading is not built.
 - **Planting by omission.** Every planted answer changes a fact. Answers that are wrong by leaving something out are not produced.
@@ -176,6 +176,7 @@ Out of scope for the first version: accounts and multi-user use, hosting, format
 - **PDFs need a text layer.** Scanned, password-protected and damaged files are refused. A mostly-text PDF with a few image-only pages is accepted, with a warning naming the pages that cannot be cited.
 - **Paragraph and line numbers are the app's own labels**, counted from the top of each page (headings, footnotes, captions and running headers included). They are not facts of the PDF; the highlight is what makes a citation checkable.
 - **It is slow.** Answers are not streamed. A correct answer takes three model calls and a planted one two to four more, so expect tens of seconds per question on a laptop.
+- **Long documents are searched, not read.** When a session's documents do not fit the reading length, each question is answered from the paragraphs that match it best (by its words and by meaning), filling 70% of the reading length; if those give no answer, the next best are tried once. An answer elsewhere in the documents can be missed, and the round then ends as "not found". Raising the reading length in Settings, up to the model's maximum, reads more at once or all of it. The search was checked on sixteen questions over two English papers only: fifteen were answered and cited right on gemma4, and one correct answer was sometimes rejected as unreliable.
 - **Only one model is proven.** `gemma4` (8B) passes the test questions; a 2B model failed them. The app warns when the chosen model is below the 8B class.
 - **The served share of correct answers can be higher than the setting.** When a planted answer cannot be made reliably wrong, the correct answer is served instead.
 - **One student, one computer.** There are no accounts, and the app listens on the local machine only.
@@ -194,7 +195,7 @@ Out of scope for the first version: accounts and multi-user use, hosting, format
 - **Ollama cloud models skip two safeguards.** The cloud does not enforce the reply format (handled) or the reading length: an oversized prompt is answered there instead of refused, so only the app's own estimate guards against a truncated document. And, as said under [Your data](#your-data), no off-machine warning is shown.
 - **The safeguard against truncation rests on an undocumented Ollama flag**, read from Ollama's source and checked on versions 0.40.2 and 0.40.3 only.
 - **Extraction is lightly tested.** It was checked on a few academic papers. Multi-column reading order, tables and unusual layouts may produce wrong line order or numbering.
-- **The current container build is unverified.** The last three commits passed all tests outside Docker, but the image has not been rebuilt and tested since.
+- **The current container build is unverified.** The last four commits passed all tests outside Docker, but the image has not been rebuilt and tested since. Sprint 7 adds a model download to the build (about 240 MB), which has never run.
 
 ## Untested
 
@@ -212,7 +213,8 @@ Out of scope for the first version: accounts and multi-user use, hosting, format
 | The connection step says Ollama cannot be reached | Start Ollama. Check it with `ollama --version`. |
 | Ollama is older than the minimum | Update Ollama to 0.40.2 or newer. |
 | "The model … is not installed" | Open Settings, then choose or download a model. The session stays as it is. |
-| "These documents need about … tokens" | Raise the reading length in Settings, up to the model's maximum, or start a session with shorter documents. |
+| "I could not find this in the parts of your documents I searched" | Ask it another way, using the words of your documents, or raise the reading length in Settings. |
+| "These documents need about … tokens" (a report) | Raise the reading length in Settings, up to the model's maximum, then press "Try again". |
 | "The model gave an unusable reply" | Try again. If it keeps happening, the model is too weak for this task. |
 | "Could not save to its disk" | Free disk space and restart the app. Nothing was recorded for that attempt. |
 | Anything else | Help, then "Show log", has the technical details. |

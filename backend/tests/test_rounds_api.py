@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from app.main import create_app
 from app.providers.base import ModelMissing, ProviderUnreachable, UnusableReply
 from app.providers.fake import FakeProvider
 from tests import pdfs
+from tests.fakes import FakeEmbedder
 
 NOTES = [
     pdfs.paragraphs(["Cats sleep a lot.", "A cat sleeps sixteen hours."], ["Dogs sleep less."])
@@ -35,6 +37,7 @@ def app(tmp_path):
         client = TestClient(
             create_app(
                 provider,
+                embedder=FakeEmbedder(),
                 data_dir=tmp_path / "data",
                 model="m",
                 reading_length=reading_length,
@@ -81,6 +84,7 @@ def test_asking_reports_progress_then_the_round_with_its_citation(app):
     assert last["round"] == {
         "id": 1,
         "question": "How long do cats sleep?",
+        "mode": "full text",
         "answer": "Sixteen hours.",
         "outcome": None,
         "verdict": None,
@@ -152,12 +156,48 @@ def test_a_failed_call_is_reported_and_creates_no_round(app, failure, event):
     assert rounds(client, session) == []
 
 
-def test_documents_too_long_for_the_reading_length_are_reported_with_both_numbers(app):
-    client, session, provider = app([GOOD], reading_length=1010)
-    last = ask(client, session)[-1]
-    assert last["error"] == "too_long"
-    assert last["reading_length"] == 1010 and last["needed"] > 1010
-    assert provider.calls == [] and rounds(client, session) == []
+# Twelve pages of five paragraphs: too long for a reading length of 2,048, so searched.
+FILLER = "is a paragraph about something else entirely, written to make the notes long."
+LONG_NOTES = [
+    pdfs.paragraphs(*[[f"Paragraph {page}.{n} {FILLER}"] * 2 for n in range(5)])
+    for page in range(11)
+] + [pdfs.paragraphs(["A cat sleeps sixteen hours a day, most of it in the afternoon."])]
+SEARCHED = {"reading_length": 2048, "files": (("long.pdf", LONG_NOTES),)}
+CAT_LINE = 111  # the last line of the long notes
+
+
+def test_documents_too_long_for_the_reading_length_are_searched(app):
+    client, session, provider = app([{**GOOD, "lines": [CAT_LINE]}, *CORRECT_ROUND[1:]], **SEARCHED)
+    assert session["fits"] is False
+    events = ask(client, session)
+    assert events[0] == {"status": "searching"}
+    round_ = events[-1]["round"]
+    assert round_["mode"] == "search" and round_["citation"][0]["page"] == 12
+    sent = provider.calls[0]["messages"][-1]["content"]
+    assert "sixteen hours" in sent and sent.count("Paragraph") < 110
+    assert rounds(client, session)[0]["mode"] == "search"
+
+
+def test_a_session_that_fits_reads_the_full_text(app):
+    client, session, _ = app(CORRECT_ROUND)
+    events = ask(client, session)
+    assert {"status": "searching"} not in events
+    assert events[-1]["round"]["mode"] == "full text"
+
+
+def test_nothing_found_in_both_batches_is_not_found(app):
+    nothing = {"answer": "No.", "lines": []}
+    client, session, _ = app([nothing, nothing], **SEARCHED)
+    assert ask(client, session)[-1]["round"]["outcome"] == "not found"
+
+
+def test_a_long_session_is_indexed_when_it_starts_and_unindexed_when_deleted(app, tmp_path):
+    client, session, _ = app([], **SEARCHED)
+    db = sqlite3.connect(tmp_path / "data" / "ct_harness.sqlite")
+    count = "SELECT COUNT(*) FROM paragraph_text WHERE session_id = ?"
+    assert db.execute(count, (session["id"],)).fetchone()[0] > 0
+    client.delete(f"/api/sessions/{session['id']}")
+    assert db.execute(count, (session["id"],)).fetchone()[0] == 0
 
 
 def test_the_session_says_whether_its_documents_fit_the_reading_length(app):

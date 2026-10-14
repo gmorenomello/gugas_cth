@@ -2,7 +2,7 @@ import { Alert, Box, Button, Slider, Stack, TextField, Typography } from "@mui/m
 import { useState } from "react";
 
 import { CannotSave, type Api, type Preparing, type Started } from "./api";
-import { failureMessage, refusalMessage, uncitableMessage } from "./messages";
+import { failureMessage, refusalMessage, searchMessage, uncitableMessage } from "./messages";
 import { Fold } from "./ui";
 
 type Props = Pick<Api, "startSession"> & {
@@ -73,9 +73,7 @@ export function NewSession({ startSession, defaultShare, onOpen, onCancel }: Pro
             {count(session.reading_length)}. This session reads the full text for every question.
           </Typography>
         ) : (
-          <Alert severity="warning">
-            {failureMessage({ error: "too_long", needed: session.tokens_needed, reading_length: session.reading_length })}
-          </Alert>
+          <Alert severity="info">{searchMessage(session.tokens_needed, session.reading_length)}</Alert>
         )}
         <Box>
           <Button variant="contained" onClick={() => onOpen(session.id)} autoFocus>

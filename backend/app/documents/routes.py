@@ -15,8 +15,11 @@ from app.settings import Settings
 from app.storage import Storage, now
 
 
-def documents_router(storage: Storage, fit: Callable, settings: Settings) -> APIRouter:
-    """fit(db, session_id) says whether the session's text fits the reading length."""
+def documents_router(
+    storage: Storage, fit: Callable, index: Callable, settings: Settings
+) -> APIRouter:
+    """fit(db, session_id) says whether the session's text fits the reading length;
+    index(db, session_id) builds the search step's indexes if it does not."""
     router = APIRouter(prefix="/api")
 
     def session_view(db, session_id: int) -> dict:
@@ -60,6 +63,9 @@ def documents_router(storage: Storage, fit: Callable, settings: Settings) -> API
                 return
             try:
                 view = store(accepted, name.strip() or Path(accepted[0][0]).stem, share_correct)
+                if not view["fits"]:  # the student still sees "Preparing your documents"
+                    with storage.connect() as db:
+                        index(db, view["id"])
             except (sqlite3.OperationalError, OSError) as error:
                 storage.log(f"could not save a new session: {error!r}")
                 yield {"error": "cannot_save"}
@@ -163,6 +169,7 @@ def documents_router(storage: Storage, fit: Callable, settings: Settings) -> API
             ]
             if not db.execute("DELETE FROM session WHERE id = ?", (session_id,)).rowcount:
                 raise HTTPException(404, "No such session")
+            db.execute("DELETE FROM paragraph_text WHERE session_id = ?", (session_id,))
         for document_id in documents:
             storage.file_of(document_id).unlink(missing_ok=True)
 

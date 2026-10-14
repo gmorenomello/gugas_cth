@@ -13,7 +13,8 @@ from app.providers.base import MINIMUM_VERSION, Provider, ProviderUnreachable, m
 from app.providers.fake import ScriptedProvider
 from app.providers.ollama import OllamaProvider
 from app.report import report_router
-from app.rounds.routes import fit, rounds_router
+from app.rounds.routes import fit, index_if_searched, rounds_router
+from app.search import Embedder
 from app.settings import Settings, installed_models, load, same_model, settings_router
 from app.storage import Storage
 
@@ -33,6 +34,7 @@ def create_app(
     model: str | None = None,
     reading_length: int | None = None,
     share_correct: int | None = None,
+    embedder: Embedder | None = None,
 ) -> FastAPI:
     storage = Storage(data_dir or Path(os.environ.get("CT_DATA_DIR", "data")))
     # The defaults, which the environment can move; what the student saves in the settings
@@ -53,8 +55,16 @@ def create_app(
     provider.configure(settings.address, settings.api_key)
     app = FastAPI(title="CT_Harness")
     app.state.settings, app.state.provider = settings, provider
-    app.include_router(documents_router(storage, lambda db, id: fit(db, id, settings), settings))
-    app.include_router(rounds_router(storage, provider, settings))
+    embedder = embedder or Embedder()
+    app.include_router(
+        documents_router(
+            storage,
+            lambda db, id: fit(db, id, settings),
+            lambda db, id: index_if_searched(db, id, settings, embedder),
+            settings,
+        )
+    )
+    app.include_router(rounds_router(storage, provider, settings, embedder))
     app.include_router(settings_router(storage, provider, settings, defaults))
     app.include_router(report_router(storage, provider, settings))
 

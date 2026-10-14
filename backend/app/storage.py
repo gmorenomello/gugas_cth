@@ -102,6 +102,19 @@ MIGRATIONS = [
         written_at TEXT NOT NULL
     );
     """,
+    # The search step's two indexes, one row per paragraph searched. A virtual table has no
+    # foreign keys, so deleting a session deletes its paragraph_text rows by hand.
+    """
+    CREATE VIRTUAL TABLE paragraph_text USING fts5(
+        text, session_id UNINDEXED, position UNINDEXED, tokenize = 'unicode61 remove_diacritics 2'
+    );
+    CREATE TABLE paragraph_vector (
+        session_id INTEGER NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (session_id, position)
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

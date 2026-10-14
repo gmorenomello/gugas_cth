@@ -89,12 +89,13 @@ Sources: [How the citation stays right when the answer is planted](issues/06-cit
 
 ## 6. The search step
 
-- Used only when the session's text does not fit the reading length. The mode is decided per session and recomputed when the model or reading length changes.
-- The unit is the paragraph. Very short blocks such as headings are attached to the following paragraph for searching only.
-- Two rankings are merged: keyword matching (SQLite full-text index) and meaning-based matching (an embedding model bundled in the container, run on the processor; vectors stored in SQLite and compared directly).
-- Both indexes are built at upload.
-- Paragraphs are taken from the top of the merged ranking, each with one neighbour on either side, until about 70% of the reading length is used. They are sent in document order with their original line numbers.
-- The bundled embedding model must be small and multilingual. The exact model is chosen during the build.
+- Used only when the session's text does not fit the reading length. The mode is decided again for every question, so a change of model or reading length applies to the next one; each round records its mode.
+- The unit is the paragraph. Blocks shorter than 60 characters, such as headings, are attached to the following paragraph of the same document, for searching only.
+- Two rankings are merged by reciprocal rank fusion: keyword matching (SQLite's FTS5 index, any word of the question) and meaning-based matching (an embedding model bundled in the container, run on the processor; vectors stored in SQLite and compared directly by cosine similarity).
+- Both indexes are built at upload when the documents do not fit, and otherwise at the first question that needs them, which also covers sessions made before search existed (changed in sprint 7: indexing every session at upload cost every student the wait for documents that never needed it).
+- Paragraphs are taken from the top of the merged ranking, each with one neighbour on either side from the same document, while they fit 70% of the reading length (never more than the reading length less the 1,000 reserved tokens). A paragraph whose neighbours do not fit goes alone. They are sent in document order with their original line numbers. The retry's batch is built the same way from the paragraphs not yet sent.
+- The bundled model is `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` through fastembed (ONNX), chosen in sprint 7 as the smallest multilingual model fastembed offers: 384 dimensions, about 240 MB on disk, 50 languages. It reads only the first 128 tokens of a paragraph; keyword matching covers the rest. Measured on a Mac processor: loading takes about a second once downloaded, a question is embedded in milliseconds, and indexing a 15-page paper (383 paragraphs) takes about 3 seconds. The image grows by the model and by onnxruntime and its libraries (about 100 MB); the image size itself is unmeasured, because Docker was down.
+- **Acceptance check met** (sprint 7): at a reading length of 8,192, the first batch holds the answer to all twelve answerable prototype questions.
 
 Source: [How the search step picks paragraphs](issues/14-search-step.md).
 
@@ -248,7 +249,7 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 ## Acceptance checks
 
 - An oversized prompt is refused, never truncated (test against a real Ollama).
-- On the twelve answerable questions from the citation prototype, with the reading length at 8,192, the search step puts the right paragraph in what is sent.
+- On the twelve answerable questions from the citation prototype, with the reading length at 8,192, the search step puts the right paragraph in what is sent (met in sprint 7, in the first batch every time).
 - A planted answer's citation is identical to the citation of the correct answer it was made from.
 - An edited Q&A prompt never appears in a planting, checking or grading call.
 - The export loads with the Hugging Face `datasets` JSON loader and its `messages` strictly alternate (met in sprint 6, on `datasets` 4).
@@ -259,7 +260,7 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 - **The default model is untested.** DeepSeek V4 Flash was not part of the prototype, and the copy on the owner's machine is 86 GB, beyond a typical student laptop. Only gemma4 (8B) is proven on this pipeline; a 2B model failed it. Since sprint 5 gemma4 is the default and the only suggested download.
 - **The student's prompt can break answers.** It is appended to the fixed answer prompt and can ask for anything, including ignoring the document. The support check still guards the citation, but nothing else limits it. One live check: "Answer in Portuguese, in one sentence" produced a Portuguese answer with the right citation.
 - **Key points stay in the document's language** even when the student's prompt changes the answer's language, because the prompt does not reach the key-points call. Paraphrases are accepted in any language, so this is cosmetic.
-- **Live citations are not fully stable.** In sprint 6, with the pipeline and its prompts unchanged, one of the sixteen live questions (the BLEU score, whose answer sits in a table and in the prose) ended as "unreliable" in two of four runs: the support check rejected a right answer twice. The failure is the safe one, since the student is told nothing reliable was found, but it had passed in every earlier run.
+- **Live citations are not fully stable.** In sprint 6, with the pipeline and its prompts unchanged, one of the sixteen live questions (the BLEU score, whose answer sits in a table and in the prose) ended as "unreliable" in two of four runs: the support check rejected a right answer twice. The failure is the safe one, since the student is told nothing reliable was found, but it had passed in every earlier run. In sprint 7, in search mode at a reading length of 8,192, fifteen of the sixteen questions passed; the GLUE score question was rejected the same way in two of three runs (it cited the right number in the abstract and in the results table), and passed in full-text mode.
 - **Live grading is not fully stable.** In sprint 5 one of four runs of the nine grading cases rejected a correct paraphrase that added true outside facts; the grading prompt was unchanged.
 - **A remote Ollama address is untested.** The address and key are sent correctly to a fake, but no live run has pointed the app at another computer or at ollama.com directly; the cloud test went through the local Ollama.
 - **Container to host Ollama** is untested on all three systems. On Linux, Ollama listens on the loopback address only by default, so it likely needs a changed Ollama setting, which exposes Ollama to the local network.
@@ -270,7 +271,7 @@ Source: [How a containerized app gets a one-click install](issues/04-one-click-c
 - **A long session's report may not fit the reading length.** Every question and every reading passage is sent; an oversized report is refused with the usual message, not shortened.
 - **The own-words threshold** has no tested default: 50% was chosen without real paraphrases, because usability session 1 has not been held.
 - **The hint question could give the answer away.** The grading prompt forbids it and nine live cases did not, but nothing in code checks it.
-- **The search step** is unprototyped, including the bundled embedding model's size, speed and quality.
+- **The search step** was proven only on the twelve prototype questions over two English papers. A question whose answer sits in a paragraph that shares no words with it and lies past the model's 128 tokens can be missed; the student is then told "not found", never given a wrong citation.
 - **Extraction** was inspected on one page each of two academic papers. Multi-column reading order, tables and unusual layouts are unchecked. If pdfminer.six proves too weak, PyMuPDF is the alternative and requires releasing the app under AGPL.
 - **The prototype sample was small:** twelve simple factual questions, one run each.
 - **Speed:** answers took 35 to 52 seconds in the prototype, probably from model reloads; a planted round makes up to five calls before the answer shows.

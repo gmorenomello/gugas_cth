@@ -16,8 +16,15 @@ export function uncitableMessage(name: string, pages: number[]) {
   return `${name}: ${list} no readable text and cannot be cited.`;
 }
 
-export type Failure = AskFailure | { error: "service" };
 const count = (n: number) => n.toLocaleString("en-US");
+
+// Search mode (spec section 6), said when a session starts and while it is open.
+export const searchMessage = (needed: number, readingLength: number) =>
+  `Your documents need about ${count(needed)} tokens, more than the reading length of ${count(readingLength)}. ` +
+  "For each question this session searches them and reads only the parts that match best. " +
+  "To read the full text every time, raise the reading length in Settings.";
+
+export type Failure = AskFailure | { error: "service" };
 
 // What happened, why, and what to do next (spec section 13).
 export function failureMessage(failure: Failure) {
@@ -29,7 +36,7 @@ export function failureMessage(failure: Failure) {
     case "model_missing":
       return `The model ${failure.model} is not installed in Ollama. Open Settings, choose or download another model, then try again. Your session stays as it is.`;
     case "too_long":
-      return `These documents need about ${count(failure.needed)} tokens, but the reading length is ${count(failure.reading_length)}. Raise the reading length in Settings, or use shorter documents. Searching long documents is not built yet.`;
+      return `These documents need about ${count(failure.needed)} tokens, but the reading length is ${count(failure.reading_length)}. Raise the reading length in Settings, or use shorter documents.`;
     case "cannot_save":
       return "CT_Harness could not save to its disk, so nothing was recorded. Free some disk space, restart CT_Harness, then try again.";
     case "service":

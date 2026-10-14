@@ -50,9 +50,17 @@ export function Help({ getLog }: Pick<Api, "getLog">) {
           <li><strong>skipped:</strong> you asked to see the answer.</li>
           <li><strong>disputed:</strong> you disagreed with the feedback on what you wrote; your text is kept.</li>
           <li><strong>not covered:</strong> your documents do not answer the question.</li>
+          <li><strong>not found:</strong> the parts searched did not answer it; the rest of your documents may.</li>
           <li><strong>unreliable:</strong> no answer could be tied reliably to a passage.</li>
           <li><strong>abandoned:</strong> the session was closed before the round was finished.</li>
         </ul>
+      </Part>
+      <Part title="Long documents">
+        When your documents fit the reading length, the model reads all of them for every question. When they do
+        not, the session searches them instead: for each question it reads only the paragraphs that match best, and
+        the label beside the session name says "Searching". A question can then end as not found even though the
+        answer is somewhere in your documents. Raising the reading length in Settings makes the model read more at
+        once, and it needs more memory.
       </Part>
       <Part title="When a session is closed">
         Closing is final. The session then shows a report: how you judged the answers, how the writing went, and

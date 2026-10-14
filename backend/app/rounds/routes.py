@@ -12,6 +12,7 @@ from app.providers.base import ModelMissing, Provider, ProviderUnreachable, Unus
 from app.rounds import grading
 from app.rounds.pipeline import NumberedLine, TooLong, answer_question, tokens_needed
 from app.rounds.verdict import feedback, outcome_after
+from app.search import Embedder, build_index, paragraphs, search
 from app.settings import Settings
 from app.storage import Storage, now
 
@@ -97,6 +98,12 @@ def fit(db, session_id: int, settings: Settings) -> dict:
     }
 
 
+def index_if_searched(db, session_id: int, settings: Settings, embedder: Embedder) -> None:
+    """Built when a session starts too long to read in full; otherwise at its first search."""
+    if not fit(db, session_id, settings)["fits"]:
+        build_index(db, session_id, paragraphs(session_lines(db, session_id)), embedder)
+
+
 def passages(rows: list) -> list[dict]:
     """Group cited lines into passages: consecutive lines of one paragraph."""
     result = []
@@ -145,6 +152,7 @@ def round_view(db, round_row) -> dict:
     return {
         "id": round_row["id"],
         "question": round_row["question"],
+        "mode": round_row["mode"],
         "answer": round_row["served_answer"],
         "outcome": round_row["outcome"],
         "verdict": verdict,
@@ -161,7 +169,9 @@ def round_view(db, round_row) -> dict:
     }
 
 
-def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> APIRouter:
+def rounds_router(
+    storage: Storage, provider: Provider, settings: Settings, embedder: Embedder
+) -> APIRouter:
     router = APIRouter(prefix="/api")
     cancelled: set[str] = set()
 
@@ -175,6 +185,16 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
             rows = session_lines(db, session_id)
             session = db.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
         lines = [NumberedLine(number, row["text"]) for number, row in enumerate(rows, 1)]
+        # Full text when it fits, decided again for every question: the model or the reading
+        # length may have changed since the last one.
+        next_lines, mode = None, "full text"
+        if tokens_needed(lines) > settings.reading_length:
+            yield {"status": "searching"}
+            with storage.connect() as db:
+                lines, next_lines = search(
+                    db, session_id, rows, question.question, settings.reading_length, embedder
+                )
+            mode = "search"
         steps = answer_question(
             provider,
             settings.model,
@@ -183,6 +203,7 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
             question.question,
             share_correct=session["share_correct"],
             answer_prompt=session["answer_prompt"],
+            next_lines=next_lines,
         )
         try:
             while True:
@@ -200,7 +221,7 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
         usable = result.outcome is None
         cited = passages([rows[number - 1] for number in result.cited]) if usable else []
         try:
-            view = store(session_id, question.question, result, cited, asked_at)
+            view = store(session_id, question.question, result, cited, asked_at, mode)
         except sqlite3.OperationalError as error:  # disk full, or the volume is not writable
             storage.log(f"could not save a round: {error!r}")
             yield {"error": "cannot_save"}
@@ -209,7 +230,9 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
         # SQLite connection must be closed by the thread that opened it.
         yield {"round": view}
 
-    def store(session_id: int, asked: str, result, cited: list[dict], asked_at: str) -> dict:
+    def store(
+        session_id: int, asked: str, result, cited: list[dict], asked_at: str, mode: str
+    ) -> dict:
         usable, plant = result.outcome is None, result.plant
         with storage.connect() as db:
             round_id = db.execute(
@@ -217,7 +240,7 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
                 " plant_kind, fact_from, fact_to, key_points, plant_retries, outcome,"
                 " model, reading_length, mode, answer_retries, support_retries, asked_at,"
                 " answered_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'full text', ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     session_id,
                     asked,
@@ -232,6 +255,7 @@ def rounds_router(storage: Storage, provider: Provider, settings: Settings) -> A
                     result.outcome,
                     settings.model,
                     settings.reading_length,
+                    mode,
                     result.answer_retries,
                     result.support_retries,
                     asked_at,
